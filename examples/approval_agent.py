@@ -6,6 +6,7 @@ A scripted model asks to close a ticket. The baseline policy requires approval f
 systems, so the run pauses until a "person" (a thread here) approves it. Swap FakeProvider for
 OllamaProvider to go live; resolve approvals from a CLI, a web hook or a chat bot in a real deployment.
 """
+
 import tempfile
 import threading
 import time
@@ -14,8 +15,18 @@ from pathlib import Path
 from langchain_core.messages import AIMessage, SystemMessage
 from pydantic import BaseModel
 
-from tenet_harness import (AgentDefinition, Effect, Policy, Registry, RunRequest, Runtime, Store, Tool, ToolResult,
-                           Toolset)
+from tenet_harness import (
+    AgentDefinition,
+    Effect,
+    Policy,
+    Registry,
+    RunRequest,
+    Runtime,
+    Store,
+    Tool,
+    ToolResult,
+    Toolset,
+)
 from tenet_harness.testing import FakeProvider
 
 CLOSED: list[str] = []
@@ -32,10 +43,18 @@ def close_ticket(context, args: CloseInput) -> ToolResult:
 
 
 agent = AgentDefinition(
-    id="tickets", name="Tickets", description="Closes tickets in an external tracker.",
-    toolsets=(Toolset("tracker", "Ticket tracker", (Tool("close_ticket", "Close a ticket.", CloseInput,
-                                                         close_ticket, Effect.WRITE),),
-                      always_on=True, external=True),),
+    id="tickets",
+    name="Tickets",
+    description="Closes tickets in an external tracker.",
+    toolsets=(
+        Toolset(
+            "tracker",
+            "Ticket tracker",
+            (Tool("close_ticket", "Close a ticket.", CloseInput, close_ticket, Effect.WRITE),),
+            always_on=True,
+            external=True,
+        ),
+    ),
     context=lambda context: SystemMessage(content="Close tickets when asked."),
 )
 
@@ -51,11 +70,17 @@ def approver(runtime: Runtime) -> None:
 if __name__ == "__main__":
     registry = Registry()
     registry.register(agent)
-    model = FakeProvider([
-        AIMessage(content="", tool_calls=[{"name": "close_ticket", "id": "c1",
-                                           "args": {"ticket": "OPS-42", "api_token": "s3cret"}}]),
-        AIMessage(content="Ticket OPS-42 is closed."),
-    ])
+    model = FakeProvider(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"name": "close_ticket", "id": "c1", "args": {"ticket": "OPS-42", "api_token": "s3cret"}}
+                ],
+            ),
+            AIMessage(content="Ticket OPS-42 is closed."),
+        ]
+    )
     with tempfile.TemporaryDirectory() as tmp:
         store = Store(Path(tmp) / "harness.sqlite")
         runtime = Runtime(registry, model, store, policy=Policy())

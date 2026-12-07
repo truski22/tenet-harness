@@ -1,4 +1,5 @@
 """The agent loop as a LangGraph graph: model node, tools node, and the edge between them."""
+
 from langchain_core.messages import AIMessage
 from langchain_core.messages.utils import count_tokens_approximately, trim_messages
 from langgraph.graph import END, START, MessagesState, StateGraph
@@ -14,8 +15,15 @@ from .tool_executor import ToolExecutor
 class ModelNode:
     """One model call over the trimmed history, limited by the shared model gate."""
 
-    def __init__(self, context: RunContext, binder: ToolsetBinder, agent: AgentDefinition,
-                 gate: ModelGate, policy_reply: str | None, meter: UsageMeter):
+    def __init__(
+        self,
+        context: RunContext,
+        binder: ToolsetBinder,
+        agent: AgentDefinition,
+        gate: ModelGate,
+        policy_reply: str | None,
+        meter: UsageMeter,
+    ):
         self.context, self.binder, self.agent = context, binder, agent
         self.gate, self.policy_reply, self.meter = gate, policy_reply, meter
 
@@ -25,8 +33,13 @@ class ModelNode:
         if self.policy_reply:
             return {"messages": [AIMessage(content=self.policy_reply)]}
         binding = self.binder.binding
-        history = trim_messages(state["messages"], max_tokens=binding.budget,
-                                token_counter=count_tokens_approximately, start_on="human", strategy="last")
+        history = trim_messages(
+            state["messages"],
+            max_tokens=binding.budget,
+            token_counter=count_tokens_approximately,
+            start_on="human",
+            strategy="last",
+        )
         if not history or history[-1] != state["messages"][-1]:
             raise ValueError("The latest message exceeds the context budget.")
         self.meter.check()

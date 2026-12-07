@@ -34,7 +34,11 @@ def test_version_1_database_is_migrated_in_place(tmp_path):
     make_v1_database(path)
     store = Store(path)
     old = store.run("old")
-    assert old["reply"] == "hello" and (old["input_tokens"], old["output_tokens"], old["model_calls"]) == (0, 0, 0)
+    assert old["reply"] == "hello" and (old["input_tokens"], old["output_tokens"], old["model_calls"]) == (
+        0,
+        0,
+        0,
+    )
     store.record_usage("old", 5, 3, 1)
     assert store.usage_since("2026-01-01T00:00:00+00:00")["input_tokens"] == 5
     store.audit("old", "t", "tool_outcome", "x", {})

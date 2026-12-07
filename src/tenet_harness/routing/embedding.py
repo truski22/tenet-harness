@@ -1,4 +1,5 @@
 """Semantic routing by similarity between the message and each toolset's example requests."""
+
 import math
 from typing import Callable, Sequence
 
@@ -12,8 +13,9 @@ class EmbeddingRouter:
     in-domain questions 0.69-0.93, unrelated chat <= 0.58), hence the default threshold.
     """
 
-    def __init__(self, embed: Callable[[list[str]], list[list[float]]], threshold: float = 0.62,
-                 top_k: int = 2):
+    def __init__(
+        self, embed: Callable[[list[str]], list[list[float]]], threshold: float = 0.62, top_k: int = 2
+    ):
         self.embed, self.threshold, self.top_k = embed, threshold, top_k
         self._cache: dict[str, list[float]] = {}
 
@@ -27,6 +29,9 @@ class EmbeddingRouter:
         missing = list(dict.fromkeys(s for group in samples.values() for s in group if s not in self._cache))
         query, *vectors = self.embed([text, *missing])
         self._cache.update(zip(missing, vectors))
-        scored = sorted(((max(self._cosine(query, self._cache[s]) for s in samples[ts.id]), ts)
-                         for ts in candidates), key=lambda pair: pair[0], reverse=True)
-        return [ts for score, ts in scored[:self.top_k] if score >= self.threshold]
+        scored = sorted(
+            ((max(self._cosine(query, self._cache[s]) for s in samples[ts.id]), ts) for ts in candidates),
+            key=lambda pair: pair[0],
+            reverse=True,
+        )
+        return [ts for score, ts in scored[: self.top_k] if score >= self.threshold]

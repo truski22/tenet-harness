@@ -1,4 +1,5 @@
 """SQLite run store."""
+
 import json
 import re
 import sqlite3
@@ -74,14 +75,20 @@ class Store:
             # Pending approvals survive a restart: the run is suspended and resumes when someone decides.
             # Only those that cannot be resumed expire: no tool call to answer (written before 0.2) or a
             # run that is not waiting for them.
-            db.execute("UPDATE approvals SET status='expired',decided_at=?,decided_by='system' "
-                       "WHERE status='pending' AND (tool_call_id='' OR run_id NOT IN "
-                       "(SELECT id FROM runs WHERE status='awaiting_approval'))", (timestamp(),))
-            db.execute("UPDATE runs SET status='interrupted',finished_at=? WHERE status='awaiting_approval' "
-                       "AND id NOT IN (SELECT run_id FROM approvals WHERE tool_call_id<>'')", (timestamp(),))
             db.execute(
-                "UPDATE runs SET status='interrupted',finished_at=? "
-                "WHERE status IN ('accepted','running')", (timestamp(),)
+                "UPDATE approvals SET status='expired',decided_at=?,decided_by='system' "
+                "WHERE status='pending' AND (tool_call_id='' OR run_id NOT IN "
+                "(SELECT id FROM runs WHERE status='awaiting_approval'))",
+                (timestamp(),),
+            )
+            db.execute(
+                "UPDATE runs SET status='interrupted',finished_at=? WHERE status='awaiting_approval' "
+                "AND id NOT IN (SELECT run_id FROM approvals WHERE tool_call_id<>'')",
+                (timestamp(),),
+            )
+            db.execute(
+                "UPDATE runs SET status='interrupted',finished_at=? WHERE status IN ('accepted','running')",
+                (timestamp(),),
             )
             db.execute("UPDATE memory_jobs SET status='pending' WHERE status='running'")
 
@@ -97,9 +104,12 @@ class Store:
 
     def conversations(self):
         with self.connect() as db:
-            return [dict(row) for row in db.execute(
-                "SELECT thread_id AS id,title,updated_at,agent_id FROM conversations ORDER BY updated_at DESC"
-            )]
+            return [
+                dict(row)
+                for row in db.execute(
+                    "SELECT thread_id AS id,title,updated_at,agent_id FROM conversations ORDER BY updated_at DESC"
+                )
+            ]
 
     def conversation(self, thread_id: str):
         with self.connect() as db:
@@ -111,7 +121,13 @@ class Store:
             db.execute(
                 "INSERT INTO conversations (thread_id,title,created_at,updated_at,agent_id) VALUES (?,?,?,?,?) "
                 "ON CONFLICT(thread_id) DO UPDATE SET updated_at=excluded.updated_at",
-                (thread_id, " ".join(text.split())[:60] or "Conversation", timestamp(), timestamp(), agent_id),
+                (
+                    thread_id,
+                    " ".join(text.split())[:60] or "Conversation",
+                    timestamp(),
+                    timestamp(),
+                    agent_id,
+                ),
             )
 
     def run(self, run_id: str):
@@ -132,24 +148,51 @@ class Store:
 
     def record_usage(self, run_id: str, input_tokens: int, output_tokens: int, calls: int):
         with self.connect() as db:
-            db.execute("UPDATE runs SET input_tokens=?,output_tokens=?,model_calls=? WHERE id=?",
-                       (input_tokens, output_tokens, calls, run_id))
+            db.execute(
+                "UPDATE runs SET input_tokens=?,output_tokens=?,model_calls=? WHERE id=?",
+                (input_tokens, output_tokens, calls, run_id),
+            )
 
     def usage_since(self, since: str) -> dict:
         """Token totals over runs started at or after ``since`` (ISO-8601 UTC)."""
         with self.connect() as db:
-            row = db.execute("SELECT COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), "
-                             "COALESCE(SUM(model_calls),0), COUNT(*) FROM runs WHERE started_at>=?",
-                             (since,)).fetchone()
+            row = db.execute(
+                "SELECT COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), "
+                "COALESCE(SUM(model_calls),0), COUNT(*) FROM runs WHERE started_at>=?",
+                (since,),
+            ).fetchone()
             return {"input_tokens": row[0], "output_tokens": row[1], "model_calls": row[2], "runs": row[3]}
 
-    def create_approval(self, approval_id: str, run_id: str, thread_id: str, tool: str, effect: str,
-                        args: dict, rule_id: str | None, reason: str, tool_call_id: str = "") -> dict:
+    def create_approval(
+        self,
+        approval_id: str,
+        run_id: str,
+        thread_id: str,
+        tool: str,
+        effect: str,
+        args: dict,
+        rule_id: str | None,
+        reason: str,
+        tool_call_id: str = "",
+    ) -> dict:
         with self.connect() as db:
-            db.execute("INSERT INTO approvals (id,run_id,thread_id,tool,effect,args,rule_id,reason,status,"
-                       "requested_at,tool_call_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                       (approval_id, run_id, thread_id, tool, effect, json.dumps(args, ensure_ascii=False),
-                        rule_id, reason, "pending", timestamp(), tool_call_id))
+            db.execute(
+                "INSERT INTO approvals (id,run_id,thread_id,tool,effect,args,rule_id,reason,status,"
+                "requested_at,tool_call_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    approval_id,
+                    run_id,
+                    thread_id,
+                    tool,
+                    effect,
+                    json.dumps(args, ensure_ascii=False),
+                    rule_id,
+                    reason,
+                    "pending",
+                    timestamp(),
+                    tool_call_id,
+                ),
+            )
         record = self.approval(approval_id)
         assert record is not None
         return record
@@ -158,9 +201,11 @@ class Store:
         """Resolve a pending approval exactly once. Returns None if it was not pending."""
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            changed = db.execute("UPDATE approvals SET status=?,decided_at=?,decided_by=?,note=? "
-                                 "WHERE id=? AND status='pending'",
-                                 (status, timestamp(), actor, note, approval_id)).rowcount
+            changed = db.execute(
+                "UPDATE approvals SET status=?,decided_at=?,decided_by=?,note=? "
+                "WHERE id=? AND status='pending'",
+                (status, timestamp(), actor, note, approval_id),
+            ).rowcount
         return self.approval(approval_id) if changed else None
 
     def approval(self, approval_id: str) -> dict | None:
@@ -184,11 +229,14 @@ class Store:
         record["args"] = json.loads(record["args"])
         return record
 
-    def audit(self, run_id: str, thread_id: str, kind: str, tool: str | None = None,
-              data: dict | None = None):
+    def audit(
+        self, run_id: str, thread_id: str, kind: str, tool: str | None = None, data: dict | None = None
+    ):
         with self.connect() as db:
-            db.execute("INSERT INTO audit_log (ts,run_id,thread_id,kind,tool,data) VALUES (?,?,?,?,?,?)",
-                       (timestamp(), run_id, thread_id, kind, tool, json.dumps(data or {}, ensure_ascii=False)))
+            db.execute(
+                "INSERT INTO audit_log (ts,run_id,thread_id,kind,tool,data) VALUES (?,?,?,?,?,?)",
+                (timestamp(), run_id, thread_id, kind, tool, json.dumps(data or {}, ensure_ascii=False)),
+            )
 
     def audit_entries(self, run_id: str | None = None, limit: int = 500) -> list[dict]:
         query = "SELECT * FROM audit_log"
@@ -202,18 +250,24 @@ class Store:
     def delete_thread(self, thread_id: str):
         """Remove a conversation and everything recorded for it (not the LangGraph checkpoints)."""
         with self.connect() as db:
-            db.execute("UPDATE approvals SET status='cancelled',decided_at=?,decided_by='system' "
-                       "WHERE thread_id=? AND status='pending'", (timestamp(), thread_id))
+            db.execute(
+                "UPDATE approvals SET status='cancelled',decided_at=?,decided_by='system' "
+                "WHERE thread_id=? AND status='pending'",
+                (timestamp(), thread_id),
+            )
             db.execute("DELETE FROM memory_jobs WHERE thread_id=?", (thread_id,))
-            db.execute("DELETE FROM run_events WHERE run_id IN "
-                       "(SELECT id FROM runs WHERE thread_id=?)", (thread_id,))
+            db.execute(
+                "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE thread_id=?)", (thread_id,)
+            )
             db.execute("DELETE FROM runs WHERE thread_id=?", (thread_id,))
             db.execute("DELETE FROM conversations WHERE thread_id=?", (thread_id,))
 
     def finish(self, run_id: str, status: str, reply: str | None = None, error: str | None = None):
         with self.connect() as db:
-            db.execute("UPDATE runs SET status=?,reply=?,error=?,finished_at=? WHERE id=?",
-                       (status, reply, error, timestamp(), run_id))
+            db.execute(
+                "UPDATE runs SET status=?,reply=?,error=?,finished_at=? WHERE id=?",
+                (status, reply, error, timestamp(), run_id),
+            )
 
     def event(self, run_id: str, thread_id: str, kind: str, **data):
         with self.connect() as db:
@@ -222,32 +276,49 @@ class Store:
             sequence = db.execute(
                 "SELECT COALESCE(MAX(sequence),0)+1 FROM run_events WHERE run_id=?", (run_id,)
             ).fetchone()[0]
-            event = {"version": 1, "sequence": sequence, "run_id": run_id,
-                     "thread_id": thread_id, "type": kind, **data}
-            db.execute("INSERT INTO run_events VALUES (?,?,?)",
-                       (run_id, sequence, json.dumps(event, ensure_ascii=False)))
+            event = {
+                "version": 1,
+                "sequence": sequence,
+                "run_id": run_id,
+                "thread_id": thread_id,
+                "type": kind,
+                **data,
+            }
+            db.execute(
+                "INSERT INTO run_events VALUES (?,?,?)",
+                (run_id, sequence, json.dumps(event, ensure_ascii=False)),
+            )
             return event
 
     def events(self, run_id: str, after: int = 0):
         with self.connect() as db:
-            return [json.loads(row[0]) for row in db.execute(
-                "SELECT payload FROM run_events WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT 200",
-                (run_id, after),
-            )]
+            return [
+                json.loads(row[0])
+                for row in db.execute(
+                    "SELECT payload FROM run_events WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT 200",
+                    (run_id, after),
+                )
+            ]
 
     def queue_memory(self, run_id: str, agent_id: str, thread_id: str, text: str, previous: str):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            count = db.execute("SELECT COUNT(*) FROM memory_jobs WHERE status IN ('pending','running')").fetchone()[0]
+            count = db.execute(
+                "SELECT COUNT(*) FROM memory_jobs WHERE status IN ('pending','running')"
+            ).fetchone()[0]
             if count >= 32:
                 raise ValueError("Memory queue is full.")
-            db.execute("INSERT INTO memory_jobs VALUES (?,?,?,?,?,?)",
-                       (run_id, agent_id, thread_id, text, previous, "pending"))
+            db.execute(
+                "INSERT INTO memory_jobs VALUES (?,?,?,?,?,?)",
+                (run_id, agent_id, thread_id, text, previous, "pending"),
+            )
 
     def next_memory(self):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM memory_jobs WHERE status='pending' ORDER BY rowid LIMIT 1").fetchone()
+            row = db.execute(
+                "SELECT * FROM memory_jobs WHERE status='pending' ORDER BY rowid LIMIT 1"
+            ).fetchone()
             if row:
                 db.execute("UPDATE memory_jobs SET status='running' WHERE run_id=?", (row["run_id"],))
             return dict(row) if row else None

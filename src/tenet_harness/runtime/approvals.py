@@ -1,4 +1,5 @@
 """Human-in-the-loop checkpoints: a run pauses on a risky tool call until a person decides."""
+
 from __future__ import annotations
 
 import uuid
@@ -24,8 +25,9 @@ class ApprovalBroker:
     resumes it later from its checkpoint. While waiting, the run's deadline does not run.
     """
 
-    def __init__(self, store: RunStore, messages: Messages, timeout: float = 600.0,
-                 stopping: Event | None = None):
+    def __init__(
+        self, store: RunStore, messages: Messages, timeout: float = 600.0, stopping: Event | None = None
+    ):
         self.store, self.messages, self.timeout = store, messages, timeout
         self.stopping = stopping or Event()
         self._waiters: dict[str, Event] = {}
@@ -41,17 +43,33 @@ class ApprovalBroker:
             self._waiters[approval_id] = waiter
         self.store.set_status(context.run_id, "awaiting_approval")
         try:
-            self.store.create_approval(approval_id, context.run_id, context.thread_id, tool.name,
-                                       tool.effect.value, args, decision.rule_id, decision.reason,
-                                       context.tool_call_id)
+            self.store.create_approval(
+                approval_id,
+                context.run_id,
+                context.thread_id,
+                tool.name,
+                tool.effect.value,
+                args,
+                decision.rule_id,
+                decision.reason,
+                context.tool_call_id,
+            )
         except Exception:
             with self._lock:
                 self._waiters.pop(approval_id, None)
             self.store.set_status(context.run_id, "running")
             raise
-        context.emit("approval_required", name=tool.name, message=decision.reason,
-                     data={"approval_id": approval_id, "effect": tool.effect.value, "args": args,
-                           "rule_id": decision.rule_id})
+        context.emit(
+            "approval_required",
+            name=tool.name,
+            message=decision.reason,
+            data={
+                "approval_id": approval_id,
+                "effect": tool.effect.value,
+                "args": args,
+                "rule_id": decision.rule_id,
+            },
+        )
         started = monotonic()
         try:
             while not waiter.wait(0.1):
@@ -78,8 +96,12 @@ class ApprovalBroker:
         self.store.set_status(context.run_id, "running")
         record = self.store.approval(approval_id)
         status = record["status"] if record else EXPIRED
-        context.emit("approval_resolved", name=tool.name, status=status,
-                     data={"approval_id": approval_id, "decided_by": record and record["decided_by"]})
+        context.emit(
+            "approval_resolved",
+            name=tool.name,
+            status=status,
+            data={"approval_id": approval_id, "decided_by": record and record["decided_by"]},
+        )
         return status
 
     def resolve(self, approval_id: str, approve: bool, actor: str = "human", note: str = "") -> dict:

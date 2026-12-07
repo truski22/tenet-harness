@@ -1,4 +1,5 @@
 """Provider contract: how the harness obtains a chat model, and what that model can do."""
+
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
@@ -14,6 +15,7 @@ class Capabilities:
     without it the adapter only asks for JSON and strips code fences. ``reports_usage`` says whether
     token usage comes from the provider (otherwise the harness estimates it).
     """
+
     tool_calling: bool = True
     streaming: bool = True
     json_mode: bool = True

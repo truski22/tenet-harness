@@ -1,4 +1,5 @@
 """Tool contracts: the unit the model can call (Tool) and the unit of extension (Toolset)."""
+
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Callable, Literal
@@ -37,6 +38,7 @@ class Toolset:
     agent's router so the prompt only carries relevant schemas. ``external`` marks systems
     outside this machine: their results are untrusted data and their writes need approval.
     """
+
     id: str
     summary: str
     tools: tuple[Tool, ...]

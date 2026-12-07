@@ -4,8 +4,22 @@ import pytest
 from langchain_core.messages import AIMessage, SystemMessage
 from pydantic import BaseModel
 
-from tenet_harness import (AgentDefinition, Budget, Effect, LoopPolicy, Policy, Registry, RunRejected,
-                           RunRequest, Runtime, Store, Tool, ToolError, ToolResult, Toolset)
+from tenet_harness import (
+    AgentDefinition,
+    Budget,
+    Effect,
+    LoopPolicy,
+    Policy,
+    Registry,
+    RunRejected,
+    RunRequest,
+    Runtime,
+    Store,
+    Tool,
+    ToolError,
+    ToolResult,
+    Toolset,
+)
 from tenet_harness.testing import FakeProvider
 
 
@@ -56,17 +70,29 @@ class World:
         def flaky(ctx, args):
             raise ToolError("backend unavailable")
 
-        tools = (Tool("close_ticket", "Close", CloseArgs, close, Effect.WRITE),
-                 Tool("read_status", "Read", NoArgs, read, Effect.READ),
-                 Tool("flaky", "Flaky", Counter, flaky, Effect.READ))
+        tools = (
+            Tool("close_ticket", "Close", CloseArgs, close, Effect.WRITE),
+            Tool("read_status", "Read", NoArgs, read, Effect.READ),
+            Tool("flaky", "Flaky", Counter, flaky, Effect.READ),
+        )
         local = (Tool("save_note", "Save", CloseArgs, note, Effect.WRITE),)
         registry = Registry()
-        registry.register(AgentDefinition("a", "A", "", (
-            Toolset("tickets", "Tickets", tools, always_on=True, external=external),
-            Toolset("notes", "Notes", local, always_on=True)), lambda ctx: SystemMessage(content="Test.")))
+        registry.register(
+            AgentDefinition(
+                "a",
+                "A",
+                "",
+                (
+                    Toolset("tickets", "Tickets", tools, always_on=True, external=external),
+                    Toolset("notes", "Notes", local, always_on=True),
+                ),
+                lambda ctx: SystemMessage(content="Test."),
+            )
+        )
         self.provider = FakeProvider(responses)
-        self.runtime = Runtime(registry, self.provider, Store(tmp_path / "t.sqlite"), policy=policy,
-                               **runtime_options)
+        self.runtime = Runtime(
+            registry, self.provider, Store(tmp_path / "t.sqlite"), policy=policy, **runtime_options
+        )
 
     def submit(self, run_id="r1"):
         self.runtime.submit(RunRequest(run_id=run_id, thread_id=f"t-{run_id}", agent_id="a", text="go"))
@@ -103,7 +129,11 @@ def test_external_write_waits_for_approval_then_runs(world_factory):
     world.submit()
     assert wait_for(lambda: world.runtime.pending_approvals())
     pending = world.runtime.pending_approvals()[0]
-    assert (pending["tool"], pending["effect"], pending["rule_id"]) == ("close_ticket", "write", "baseline:external-write")
+    assert (pending["tool"], pending["effect"], pending["rule_id"]) == (
+        "close_ticket",
+        "write",
+        "baseline:external-write",
+    )
     assert pending["args"] == {"ticket": "T-1", "token": "[REDACTED]"}  # secrets never reach the approver
     assert world.run()["status"] == "awaiting_approval" and world.closed == []
     resolved = world.runtime.resolve_approval(pending["id"], True, actor="alice", note="ok")
@@ -172,9 +202,19 @@ def test_resolving_twice_or_unknown_is_rejected(world_factory):
 
 
 def test_deny_rule_blocks_without_asking(world_factory):
-    policy = Policy.from_dict({"rules": [{"id": "no-t1", "tools": ["close_*"], "decision": "deny",
-                                          "reason": "Closing is disabled.",
-                                          "when": [{"arg": "ticket", "op": "eq", "value": "T-1"}]}]})
+    policy = Policy.from_dict(
+        {
+            "rules": [
+                {
+                    "id": "no-t1",
+                    "tools": ["close_*"],
+                    "decision": "deny",
+                    "reason": "Closing is disabled.",
+                    "when": [{"arg": "ticket", "op": "eq", "value": "T-1"}],
+                }
+            ]
+        }
+    )
     world = world_factory([CLOSE, AIMessage(content="Blocked.")], policy=policy)
     world.submit()
     assert world.runtime.wait("r1", 5)
@@ -192,8 +232,9 @@ def test_explicit_allow_rule_lifts_the_baseline(world_factory):
 
 
 def test_local_writes_and_reads_need_no_approval_by_default(world_factory):
-    world = world_factory([call("save_note", {"ticket": "n"}, "c1"), call("read_status", {}, "c2"),
-                           AIMessage(content="Done.")])
+    world = world_factory(
+        [call("save_note", {"ticket": "n"}, "c1"), call("read_status", {}, "c2"), AIMessage(content="Done.")]
+    )
     world.submit()
     assert world.runtime.wait("r1", 5)
     assert world.local_writes == ["n"] and world.reads == 1 and world.runtime.store.approvals() == []
@@ -226,25 +267,34 @@ def test_consecutive_failures_stop_the_run(world_factory):
 
 
 def test_loop_detection_can_be_disabled_or_tuned(world_factory):
-    off = world_factory([call("read_status", {}, f"c{i}") for i in range(5)] + [AIMessage(content="ok")],
-                        loop_policy=None)
+    off = world_factory(
+        [call("read_status", {}, f"c{i}") for i in range(5)] + [AIMessage(content="ok")], loop_policy=None
+    )
     off.submit()
     assert off.runtime.wait("r1", 5) and off.run()["status"] == "completed" and off.reads == 5
-    tight = world_factory([call("read_status", {}, f"c{i}") for i in range(4)] + [AIMessage(content="ok")],
-                          loop_policy=LoopPolicy(max_identical_calls=1, max_blocked_calls=5))
+    tight = world_factory(
+        [call("read_status", {}, f"c{i}") for i in range(4)] + [AIMessage(content="ok")],
+        loop_policy=LoopPolicy(max_identical_calls=1, max_blocked_calls=5),
+    )
     tight.submit("r2")
     assert tight.runtime.wait("r2", 5) and tight.reads == 1
 
 
 def usage(message, tokens_in, tokens_out):
-    message.usage_metadata = {"input_tokens": tokens_in, "output_tokens": tokens_out,
-                              "total_tokens": tokens_in + tokens_out}
+    message.usage_metadata = {
+        "input_tokens": tokens_in,
+        "output_tokens": tokens_out,
+        "total_tokens": tokens_in + tokens_out,
+    }
     return message
 
 
 def test_run_token_budget_stops_the_run_and_usage_is_recorded(world_factory):
-    responses = [usage(call("read_status", {}, "c1"), 60, 20), usage(call("save_note", {"ticket": "x"}, "c2"), 60, 20),
-                 usage(AIMessage(content="never reached"), 60, 20)]
+    responses = [
+        usage(call("read_status", {}, "c1"), 60, 20),
+        usage(call("save_note", {"ticket": "x"}, "c2"), 60, 20),
+        usage(AIMessage(content="never reached"), 60, 20),
+    ]
     world = world_factory(responses, budget=Budget(max_tokens_per_run=100))
     world.submit()
     assert world.runtime.wait("r1", 5)
@@ -255,7 +305,9 @@ def test_run_token_budget_stops_the_run_and_usage_is_recorded(world_factory):
 
 
 def test_final_answer_is_kept_even_if_it_crosses_the_limit(world_factory):
-    world = world_factory([usage(AIMessage(content="Long answer."), 500, 500)], budget=Budget(max_tokens_per_run=100))
+    world = world_factory(
+        [usage(AIMessage(content="Long answer."), 500, 500)], budget=Budget(max_tokens_per_run=100)
+    )
     world.submit()
     assert world.runtime.wait("r1", 5)
     assert world.run()["status"] == "completed" and world.run()["reply"] == "Long answer."

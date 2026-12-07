@@ -4,8 +4,7 @@ import pytest
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel
 
-from tenet_harness import (AgentDefinition, Effect, Registry, RunRequest, Tool, ToolError,
-                                     ToolResult, Toolset)
+from tenet_harness import AgentDefinition, Effect, Registry, RunRequest, Tool, ToolError, ToolResult, Toolset
 from tenet_harness.routing import CombinedRouter, EmbeddingRouter, KeywordRouter
 from tenet_harness.runtime import Runtime
 from tenet_harness.storage import Store
@@ -26,14 +25,29 @@ def build(tmp_path, responses, external=None, available=True):
     def read(ctx, args):
         calls.append(ctx.user_text)
         return external(ctx, args) if external else ToolResult(status="success", data=[{"n": 1}])
-    core = Toolset("core", "Core", (Tool("ping", "Ping", Empty, lambda c, a: ToolResult(status="success")),),
-                   always_on=True)
-    ext = Toolset("ext", "External code host", (Tool("ext_read", "Read", Empty, read),), external=True,
-                  keywords=("gitlab", "merge request"), max_result_chars=400, instructions="Ext rules.",
-                  available=lambda: available)
+
+    core = Toolset(
+        "core",
+        "Core",
+        (Tool("ping", "Ping", Empty, lambda c, a: ToolResult(status="success")),),
+        always_on=True,
+    )
+    ext = Toolset(
+        "ext",
+        "External code host",
+        (Tool("ext_read", "Read", Empty, read),),
+        external=True,
+        keywords=("gitlab", "merge request"),
+        max_result_chars=400,
+        instructions="Ext rules.",
+        available=lambda: available,
+    )
     registry = Registry()
-    registry.register(AgentDefinition("a", "A", "", (core, ext), lambda ctx: SystemMessage(content="Base."),
-                                      router=KeywordRouter()))
+    registry.register(
+        AgentDefinition(
+            "a", "A", "", (core, ext), lambda ctx: SystemMessage(content="Base."), router=KeywordRouter()
+        )
+    )
     provider = FakeProvider(responses)
     return Runtime(registry, provider, Store(tmp_path / "t.sqlite")), provider, calls
 
@@ -79,10 +93,16 @@ def test_keyword_routing_bounds_and_marks_external_results(tmp_path):
 
 
 def test_meta_tool_enables_toolset_mid_run_and_followups_stay_routed(tmp_path):
-    runtime, provider, calls = build(tmp_path, [
-        call("ext_read", key="c0"), call("use_toolset", {"toolset": "ext"}), call("ext_read", key="c2"),
-        AIMessage(content="Hecho."), AIMessage(content="Sigue."),
-    ])
+    runtime, provider, calls = build(
+        tmp_path,
+        [
+            call("ext_read", key="c0"),
+            call("use_toolset", {"toolset": "ext"}),
+            call("ext_read", key="c2"),
+            AIMessage(content="Hecho."),
+            AIMessage(content="Sigue."),
+        ],
+    )
     try:
         assert run(runtime, "Revisa mi trabajo pendiente")["status"] == "completed"
         # The first call was rejected because ext was not active yet; the second ran after enabling it.
@@ -102,13 +122,17 @@ def test_unavailable_toolset_is_never_bound(tmp_path):
         runtime.close()
 
 
-@pytest.mark.parametrize("failure, message", [
-    (ToolError("Token caducado."), "Token caducado."),
-    (RuntimeError("secret internals"), "unexpectedly"),
-])
+@pytest.mark.parametrize(
+    "failure, message",
+    [
+        (ToolError("Token caducado."), "Token caducado."),
+        (RuntimeError("secret internals"), "unexpectedly"),
+    ],
+)
 def test_tool_failures_become_error_results(tmp_path, failure, message):
     def fail(ctx, args):
         raise failure
+
     runtime, provider, _ = build(tmp_path, [call("ext_read"), AIMessage(content="Falló.")], fail)
     try:
         assert run(runtime, "pipeline de gitlab")["status"] == "completed"
@@ -130,13 +154,23 @@ def test_registry_accepts_external_writes_but_rejects_reserved_names():
 
 
 def test_routers():
-    gitlab = Toolset("gitlab", "code reviews", (), keywords=("mr", "merge request"),
-                     examples=("¿MRs abiertos?", "¿falló el CI?"))
+    gitlab = Toolset(
+        "gitlab",
+        "code reviews",
+        (),
+        keywords=("mr", "merge request"),
+        examples=("¿MRs abiertos?", "¿falló el CI?"),
+    )
     calendar = Toolset("calendar", "meetings", ())
     assert KeywordRouter().select("¿Tengo MRs? mi MR", [gitlab, calendar]) == [gitlab]
     assert KeywordRouter().select("hmrm", [gitlab, calendar]) == []
-    vectors = {"¿MRs abiertos?": [1.0, 0.0], "¿falló el CI?": [0.9, 0.3], "meetings": [0.0, 1.0],
-               "¿reuniones hoy?": [0.1, 0.9], "¿se rompió el build?": [0.6, 0.8]}
+    vectors = {
+        "¿MRs abiertos?": [1.0, 0.0],
+        "¿falló el CI?": [0.9, 0.3],
+        "meetings": [0.0, 1.0],
+        "¿reuniones hoy?": [0.1, 0.9],
+        "¿se rompió el build?": [0.6, 0.8],
+    }
     router = EmbeddingRouter(lambda texts: [vectors[t] for t in texts])
     assert router.select("¿reuniones hoy?", [gitlab, calendar]) == [calendar]
     # Best-matching example wins, and both toolsets may qualify.
@@ -144,5 +178,6 @@ def test_routers():
 
     def offline(texts):
         raise ConnectionError
+
     combined = CombinedRouter(KeywordRouter(), EmbeddingRouter(offline))
     assert combined.select("merge request", [gitlab, calendar]) == [gitlab]

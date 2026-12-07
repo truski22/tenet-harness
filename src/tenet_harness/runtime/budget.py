@@ -1,4 +1,5 @@
 """Token accounting and budgets."""
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -15,6 +16,7 @@ class Budget:
     The per-run limit stops a run after the model call that crosses it. The per-day limit is checked
     when a run is submitted, over all runs started since 00:00 UTC.
     """
+
     max_tokens_per_run: int | None = None
     max_tokens_per_day: int | None = None
 
@@ -56,5 +58,9 @@ class UsageMeter:
             raise BudgetExceeded(f"Run used {self.total} tokens (limit {self.limit}).")
 
     def summary(self) -> dict:
-        return {"input_tokens": self.input_tokens, "output_tokens": self.output_tokens,
-                "model_calls": self.calls, "estimated_calls": self.estimated_calls}
+        return {
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "model_calls": self.calls,
+            "estimated_calls": self.estimated_calls,
+        }

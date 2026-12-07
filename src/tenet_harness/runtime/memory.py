@@ -1,4 +1,5 @@
 """Background worker that runs an agent's post-run memory extraction, one job at a time."""
+
 import logging
 from threading import Event, Thread
 from typing import Callable
@@ -15,9 +16,21 @@ log = logging.getLogger(__name__)
 class MemoryWorker:
     """Polls the store for queued memory jobs. Yields to live runs: it only starts a job when idle."""
 
-    def __init__(self, store: RunStore, registry: Registry, gate: ModelGate, messages: Messages,
-                 is_busy: Callable[[], bool]):
-        self.store, self.registry, self.gate, self.messages, self.is_busy = store, registry, gate, messages, is_busy
+    def __init__(
+        self,
+        store: RunStore,
+        registry: Registry,
+        gate: ModelGate,
+        messages: Messages,
+        is_busy: Callable[[], bool],
+    ):
+        self.store, self.registry, self.gate, self.messages, self.is_busy = (
+            store,
+            registry,
+            gate,
+            messages,
+            is_busy,
+        )
         self.stopping = Event()
         self.thread = Thread(target=self._loop, name="memory-worker", daemon=True)
 
@@ -54,5 +67,7 @@ class MemoryWorker:
             self.store.finish_memory(job["run_id"], "completed")
         except Exception as exc:
             log.error("Memory job %s failed (%s)", job["run_id"], type(exc).__name__)
-            self.store.event(job["run_id"], job["thread_id"], "memory_failed", message=self.messages.memory_failed)
+            self.store.event(
+                job["run_id"], job["thread_id"], "memory_failed", message=self.messages.memory_failed
+            )
             self.store.finish_memory(job["run_id"], "failed")

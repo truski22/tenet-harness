@@ -47,11 +47,12 @@ def test_run_deadline(tmp_path):
             return self
 
         def invoke(self, messages):
-            time.sleep(.05)
+            time.sleep(0.05)
             return AIMessage(content="Late")
+
     registry = Registry()
     registry.register(AgentDefinition("a", "A", "", (), lambda ctx: SystemMessage(content="Test.")))
-    runtime = Runtime(registry, Provider(), Store(tmp_path / "test.sqlite"), run_timeout=.01)
+    runtime = Runtime(registry, Provider(), Store(tmp_path / "test.sqlite"), run_timeout=0.01)
     try:
         runtime.submit(RunRequest(run_id="r", thread_id="t", agent_id="a", text="hello"))
         assert runtime.wait("r", 5)

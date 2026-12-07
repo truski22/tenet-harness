@@ -86,7 +86,7 @@ def test_model_concurrency_serializes_model_calls(tmp_path):
         runtime.submit(request("r1", "t1"))
         runtime.submit(request("r2", "t2"))
         assert provider.entered.acquire(timeout=5)
-        time.sleep(.3)  # the second run must be waiting for the gate, not inside the model
+        time.sleep(0.3)  # the second run must be waiting for the gate, not inside the model
         assert provider.running == 1
         provider.release.set()
         assert runtime.wait("r1", 5) and runtime.wait("r2", 5)
@@ -164,7 +164,7 @@ def test_model_gate_limits_and_drains():
 
     waiter = threading.Thread(target=second)
     waiter.start()
-    time.sleep(.3)
+    time.sleep(0.3)
     assert seen == []  # blocked while the first holds the only slot
     leave.set()
     thread.join(5)

@@ -15,6 +15,7 @@ class ConnectionField:
 
 class Integration(Protocol):
     """External system the user connects from Settings; contributes one toolset to the agent."""
+
     id: str
     name: str
     fields: tuple[ConnectionField, ...]
@@ -29,4 +30,5 @@ class Integration(Protocol):
 def system_tls() -> ssl.SSLContext:
     """Operating-system trust store, so corporate TLS inspection certificates are honoured."""
     import truststore
+
     return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)

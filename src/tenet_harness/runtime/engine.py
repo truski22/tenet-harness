@@ -1,4 +1,5 @@
 """Runtime: accepts runs, tracks the active ones and exposes control operations."""
+
 import logging
 import sqlite3
 from contextlib import contextmanager
@@ -33,6 +34,7 @@ log = logging.getLogger(__name__)
 @dataclass
 class RunHandle:
     """A run that has been accepted and has not finished yet."""
+
     run_id: str
     thread_id: str
     cancel: Event = field(default_factory=Event)
@@ -61,14 +63,26 @@ class Runtime:
     do not count against ``max_concurrent_runs`` (they finish work that was already accepted).
     """
 
-    def __init__(self, registry: Registry, provider: Provider, store: RunStore,
-                 max_tools: int = 20, run_timeout: float = 300, context_window: int | None = None,
-                 messages: Messages = Messages(), recursion_limit: int = 45,
-                 max_concurrent_runs: int = 1, model_concurrency: int = 1,
-                 checkpointer: BaseCheckpointSaver | None = None, policy: Policy | None = None,
-                 approval_timeout: float = 600.0, loop_policy: LoopPolicy | None = LoopPolicy(),
-                 budget: Budget = Budget(), redact: Redactor = default_redact,
-                 approval_ttl: float = 86400.0):
+    def __init__(
+        self,
+        registry: Registry,
+        provider: Provider,
+        store: RunStore,
+        max_tools: int = 20,
+        run_timeout: float = 300,
+        context_window: int | None = None,
+        messages: Messages = Messages(),
+        recursion_limit: int = 45,
+        max_concurrent_runs: int = 1,
+        model_concurrency: int = 1,
+        checkpointer: BaseCheckpointSaver | None = None,
+        policy: Policy | None = None,
+        approval_timeout: float = 600.0,
+        loop_policy: LoopPolicy | None = LoopPolicy(),
+        budget: Budget = Budget(),
+        redact: Redactor = default_redact,
+        approval_ttl: float = 86400.0,
+    ):
         if max_concurrent_runs < 1:
             raise ValueError("max_concurrent_runs must be at least 1.")
         self.registry, self.provider, self.store = registry, provider, store
@@ -91,11 +105,20 @@ class Runtime:
             saver.setup()  # create tables now: lazy setup races when runs start together
             checkpointer = saver
         self.checkpointer = checkpointer
-        self._executor = RunExecutor(registry, provider, store, self.checkpointer, self.gate, messages,
-                                     self.config, max_tools, run_timeout,
-                                     context_window or capabilities_of(provider).context_window or 8192,
-                                     Governance(self.policy, self.approvals, store, redact, loop_policy),
-                                     budget.max_tokens_per_run)
+        self._executor = RunExecutor(
+            registry,
+            provider,
+            store,
+            self.checkpointer,
+            self.gate,
+            messages,
+            self.config,
+            max_tools,
+            run_timeout,
+            context_window or capabilities_of(provider).context_window or 8192,
+            Governance(self.policy, self.approvals, store, redact, loop_policy),
+            budget.max_tokens_per_run,
+        )
         self._memory = MemoryWorker(store, registry, self.gate, messages, lambda: bool(self._runs))
         self._memory.start()
         self._resume_decided()
@@ -132,8 +155,10 @@ class Runtime:
             raise RunRejected("EMPTY_MESSAGE", self.messages.empty_message)
         existing = self.store.run(request.run_id)
         if existing:
-            if any(existing[key] != getattr(request, key) for key in ("agent_id", "thread_id")) \
-                    or existing["user_text"] != request.text:
+            if (
+                any(existing[key] != getattr(request, key) for key in ("agent_id", "thread_id"))
+                or existing["user_text"] != request.text
+            ):
                 raise RunRejected("IDEMPOTENCY_CONFLICT", self.messages.idempotency_conflict)
             return existing
         self.registry.get(request.agent_id)
@@ -142,8 +167,12 @@ class Runtime:
         if conversation and conversation["agent_id"] != request.agent_id:
             raise RunRejected("OTHER_AGENT", self.messages.other_agent)
         with self._lock:
-            if self._exclusive or self.stopping.is_set() or len(self._runs) >= self.max_concurrent_runs \
-                    or any(h.thread_id == request.thread_id for h in self._runs.values()):
+            if (
+                self._exclusive
+                or self.stopping.is_set()
+                or len(self._runs) >= self.max_concurrent_runs
+                or any(h.thread_id == request.thread_id for h in self._runs.values())
+            ):
                 raise BusyError(self.messages.busy)
             if any(a["thread_id"] == request.thread_id for a in self.store.approvals(status="pending")):
                 raise RunRejected("APPROVAL_PENDING", self.messages.approval_pending)
@@ -152,8 +181,9 @@ class Runtime:
                 self.store.touch(request.thread_id, request.agent_id, request.text)
                 self.store.new_run(request.run_id, request.agent_id, request.thread_id, request.text)
                 self._runs[request.run_id] = handle
-                handle.thread = Thread(target=self._run, args=(request, handle), name=f"run-{request.run_id}",
-                                       daemon=True)
+                handle.thread = Thread(
+                    target=self._run, args=(request, handle), name=f"run-{request.run_id}", daemon=True
+                )
                 handle.thread.start()
             except Exception:
                 self._runs.pop(request.run_id, None)
@@ -212,16 +242,24 @@ class Runtime:
         run = self.store.run(approval["run_id"])
         if run is None or run["status"] != "awaiting_approval":
             return False
-        request = RunRequest(run_id=run["id"], thread_id=run["thread_id"], agent_id=run["agent_id"],
-                             text=run["user_text"])
+        request = RunRequest(
+            run_id=run["id"], thread_id=run["thread_id"], agent_id=run["agent_id"], text=run["user_text"]
+        )
         with self._lock:
-            if self._exclusive or self.stopping.is_set() or any(
-                    h.thread_id == request.thread_id for h in self._runs.values()):
+            if (
+                self._exclusive
+                or self.stopping.is_set()
+                or any(h.thread_id == request.thread_id for h in self._runs.values())
+            ):
                 return False
             handle = RunHandle(request.run_id, request.thread_id)
             self._runs[request.run_id] = handle
-            handle.thread = Thread(target=self._run, args=(request, handle, approval),
-                                   name=f"resume-{request.run_id}", daemon=True)
+            handle.thread = Thread(
+                target=self._run,
+                args=(request, handle, approval),
+                name=f"resume-{request.run_id}",
+                daemon=True,
+            )
             handle.thread.start()
         return True
 

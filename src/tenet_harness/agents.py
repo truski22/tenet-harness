@@ -1,4 +1,5 @@
 """Agent definition and the registry that validates it."""
+
 from dataclasses import dataclass
 from typing import Callable
 
@@ -48,8 +49,16 @@ class Registry:
         return self.agents[agent_id]
 
     def list(self):
-        return [{"id": a.id, "name": a.name, "description": a.description,
-                 "tools": [t.name for t in a.tools],
-                 "toolsets": [{"id": ts.id, "summary": ts.summary, "external": ts.external,
-                               "available": ts.available()} for ts in a.toolsets]}
-                for a in self.agents.values()]
+        return [
+            {
+                "id": a.id,
+                "name": a.name,
+                "description": a.description,
+                "tools": [t.name for t in a.tools],
+                "toolsets": [
+                    {"id": ts.id, "summary": ts.summary, "external": ts.external, "available": ts.available()}
+                    for ts in a.toolsets
+                ],
+            }
+            for a in self.agents.values()
+        ]

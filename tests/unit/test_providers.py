@@ -1,9 +1,22 @@
 """Provider adapters are built and configured without any network access."""
+
 from langchain_core.messages import AIMessage, HumanMessage
 
-from tenet_harness import (AgentDefinition, AnthropicProvider, Capabilities, Effect, OllamaProvider,
-                           OpenAICompatibleProvider, Registry, RunRequest, Runtime, Tool, ToolResult, Toolset,
-                           capabilities_of)
+from tenet_harness import (
+    AgentDefinition,
+    AnthropicProvider,
+    Capabilities,
+    Effect,
+    OllamaProvider,
+    OpenAICompatibleProvider,
+    Registry,
+    RunRequest,
+    Runtime,
+    Tool,
+    ToolResult,
+    Toolset,
+    capabilities_of,
+)
 from tenet_harness.providers.json_only import INSTRUCTION, JsonOnly, strip_fences
 from tenet_harness.testing import FakeProvider, InMemoryStore
 from langgraph.checkpoint.memory import MemorySaver
@@ -22,19 +35,25 @@ def test_ollama_declares_its_context_window():
 
 
 def test_openai_adapter_builds_a_configured_chat_model():
-    provider = OpenAICompatibleProvider("gpt-x", base_url="http://localhost:8000/v1", api_key="k", timeout=7,
-                                        context_window=32000)
+    provider = OpenAICompatibleProvider(
+        "gpt-x", base_url="http://localhost:8000/v1", api_key="k", timeout=7, context_window=32000
+    )
     model = provider.chat()
-    assert (model.model_name, model.openai_api_base, model.request_timeout, model.temperature) == \
-        ("gpt-x", "http://localhost:8000/v1", 7, 0)
+    assert (model.model_name, model.openai_api_base, model.request_timeout, model.temperature) == (
+        "gpt-x",
+        "http://localhost:8000/v1",
+        7,
+        0,
+    )
     assert model.stream_usage is True
     assert model.bind_tools([{"name": "t", "description": "d", "parameters": {"type": "object"}}])
     assert capabilities_of(provider).context_window == 32000
 
 
 def test_openai_structured_calls_request_json_mode_when_supported():
-    assert OpenAICompatibleProvider("m", api_key="k").chat(structured=True).model_kwargs == \
-        {"response_format": {"type": "json_object"}}
+    assert OpenAICompatibleProvider("m", api_key="k").chat(structured=True).model_kwargs == {
+        "response_format": {"type": "json_object"}
+    }
     wrapped = OpenAICompatibleProvider("m", api_key="k", json_mode=False).chat(structured=True)
     assert isinstance(wrapped, JsonOnly)
 
@@ -71,9 +90,20 @@ class Ping(BaseModel):
 
 
 def agent():
-    return AgentDefinition("a", "A", "", (Toolset("t", "T", (
-        Tool("ping", "Ping", Ping, lambda ctx, args: ToolResult(status="success"), Effect.READ),),
-        always_on=True),), lambda ctx: SystemMessage(content="Test."))
+    return AgentDefinition(
+        "a",
+        "A",
+        "",
+        (
+            Toolset(
+                "t",
+                "T",
+                (Tool("ping", "Ping", Ping, lambda ctx, args: ToolResult(status="success"), Effect.READ),),
+                always_on=True,
+            ),
+        ),
+        lambda ctx: SystemMessage(content="Test."),
+    )
 
 
 def runtime(provider, **options):

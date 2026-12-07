@@ -1,4 +1,5 @@
 """Event emission for one run, with token coalescing."""
+
 from time import monotonic
 
 from ..storage import RunStore
