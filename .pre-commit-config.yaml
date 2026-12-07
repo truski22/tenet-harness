@@ -7,9 +7,21 @@ repos:
     rev: v0.8.6
     hooks:
       - id: ruff
+      - id: ruff-format
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
     hooks:
       - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
       - id: check-added-large-files
         args: ["--maxkb=500"]
+  - repo: local
+    hooks:
+      - id: conventional-commit
+        name: conventional commit message
+        language: system
+        entry: bash -c 'python3 scripts/check_conventions.py --title "$(head -1 "$1")"' --
+        stages: [commit-msg]
