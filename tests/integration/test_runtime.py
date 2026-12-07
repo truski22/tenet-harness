@@ -30,7 +30,9 @@ def test_second_agent_run_idempotency_and_isolation(tmp_path, provider):
         assert store.events("r1")[-1]["type"] == "done"
         with pytest.raises(ValueError):
             runtime.submit(request.model_copy(update={"text": "changed"}))
-        registry.register(AgentDefinition("other", "Other", "", (), lambda ctx: SystemMessage(content="Other.")))
+        registry.register(
+            AgentDefinition("other", "Other", "", (), lambda ctx: SystemMessage(content="Other."))
+        )
         with pytest.raises(ValueError):
             runtime.submit(request.model_copy(update={"run_id": "r2", "agent_id": "other"}))
     finally:
@@ -40,15 +42,25 @@ def test_second_agent_run_idempotency_and_isolation(tmp_path, provider):
 def test_tools_budget_and_denied_unknown_tool(tmp_path):
     class Empty(BaseModel):
         pass
+
     count = []
-    tool = Tool("ping", "Ping", Empty, lambda ctx, args: (count.append(1) or ToolResult(status="success")))
+    tool = Tool("ping", "Ping", Empty, lambda ctx, args: count.append(1) or ToolResult(status="success"))
     registry = Registry()
-    registry.register(AgentDefinition("test", "Test", "", (Toolset("t", "Test", (tool,), always_on=True),),
-                                      lambda ctx: SystemMessage(content="Test")))
-    provider = FakeProvider([
-        AIMessage(content="", tool_calls=[{"name": "forbidden", "args": {}, "id": "c0"}]),
-        AIMessage(content="", tool_calls=[{"name": "ping", "args": {}, "id": "c1"}]),
-    ])
+    registry.register(
+        AgentDefinition(
+            "test",
+            "Test",
+            "",
+            (Toolset("t", "Test", (tool,), always_on=True),),
+            lambda ctx: SystemMessage(content="Test"),
+        )
+    )
+    provider = FakeProvider(
+        [
+            AIMessage(content="", tool_calls=[{"name": "forbidden", "args": {}, "id": "c0"}]),
+            AIMessage(content="", tool_calls=[{"name": "ping", "args": {}, "id": "c1"}]),
+        ]
+    )
     runtime = Runtime(registry, provider, Store(tmp_path / "test.sqlite"), max_tools=1)
     try:
         runtime.submit(RunRequest(run_id="r", thread_id="t", agent_id="test", text="hello"))
@@ -64,8 +76,11 @@ def test_tools_budget_and_denied_unknown_tool(tmp_path):
 def test_memory_failure_is_visible(tmp_path, provider):
     def fail(job):
         raise ValueError("bad extraction")
+
     registry = Registry()
-    registry.register(AgentDefinition("test", "Test", "", (), lambda ctx: SystemMessage(content="Test"), fail))
+    registry.register(
+        AgentDefinition("test", "Test", "", (), lambda ctx: SystemMessage(content="Test"), fail)
+    )
     runtime = Runtime(registry, provider, Store(tmp_path / "test.sqlite"))
     try:
         runtime.submit(RunRequest(run_id="r", thread_id="t", agent_id="test", text="hello"))
@@ -73,7 +88,7 @@ def test_memory_failure_is_visible(tmp_path, provider):
         for _ in range(100):
             if runtime.store.memory_status("r") == "failed":
                 break
-            time.sleep(.02)
+            time.sleep(0.02)
         assert runtime.store.memory_status("r") == "failed"
         assert any(e["type"] == "memory_failed" for e in runtime.store.events("r"))
     finally:

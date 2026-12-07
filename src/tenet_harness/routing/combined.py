@@ -1,4 +1,5 @@
 """Union of routers that tolerates a failing member."""
+
 import logging
 
 from ..tools import Toolset

@@ -16,6 +16,7 @@ An explicit rule can override the baseline, which makes relaxing it a visible, r
         decision: deny
         reason: Production projects are read-only for agents.
 """
+
 from __future__ import annotations
 
 import re
@@ -62,6 +63,7 @@ def _lookup(args: dict, path: str) -> Any:
 
 class Condition(BaseModel):
     """A test on one tool argument. A missing argument never satisfies a condition."""
+
     model_config = ConfigDict(extra="forbid")
 
     arg: str = Field(min_length=1, description="Argument name; dotted path for nested values.")
@@ -143,8 +145,11 @@ class Policy(BaseModel):
             if rule.applies(tool, toolset, args):
                 return PolicyDecision(rule.decision, rule.id, rule.reason or f"Matched rule {rule.id}.")
         if toolset is not None and toolset.external and tool.effect != Effect.READ:
-            return PolicyDecision(Decision.REQUIRE_APPROVAL, BASELINE_RULE_ID,
-                                  "Changes to external systems need human approval.")
+            return PolicyDecision(
+                Decision.REQUIRE_APPROVAL,
+                BASELINE_RULE_ID,
+                "Changes to external systems need human approval.",
+            )
         return PolicyDecision(self.default, None, "No rule matched; policy default applies.")
 
     @classmethod

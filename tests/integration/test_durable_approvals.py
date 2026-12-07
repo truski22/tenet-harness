@@ -1,4 +1,5 @@
 """A run waiting for approval survives the runtime (and the process) that started it."""
+
 import sqlite3
 import time
 
@@ -6,8 +7,18 @@ import pytest
 from langchain_core.messages import AIMessage, SystemMessage
 from pydantic import BaseModel
 
-from tenet_harness import (AgentDefinition, Effect, Registry, RunRejected, RunRequest, Runtime, Store, Tool,
-                           ToolResult, Toolset)
+from tenet_harness import (
+    AgentDefinition,
+    Effect,
+    Registry,
+    RunRejected,
+    RunRequest,
+    Runtime,
+    Store,
+    Tool,
+    ToolResult,
+    Toolset,
+)
 from tenet_harness.testing import FakeProvider
 
 
@@ -56,10 +67,26 @@ class Site:
             return ToolResult(status="success", data=self.reads)
 
         registry = Registry()
-        registry.register(AgentDefinition("a", "A", "", (Toolset("tickets", "Tickets", (
-            Tool("close_ticket", "Close", CloseArgs, close, Effect.WRITE),
-            Tool("read_status", "Read", NoArgs, read, Effect.READ)), always_on=True, external=True),),
-            lambda ctx: SystemMessage(content="Test.")))
+        registry.register(
+            AgentDefinition(
+                "a",
+                "A",
+                "",
+                (
+                    Toolset(
+                        "tickets",
+                        "Tickets",
+                        (
+                            Tool("close_ticket", "Close", CloseArgs, close, Effect.WRITE),
+                            Tool("read_status", "Read", NoArgs, read, Effect.READ),
+                        ),
+                        always_on=True,
+                        external=True,
+                    ),
+                ),
+                lambda ctx: SystemMessage(content="Test."),
+            )
+        )
         runtime = Runtime(registry, FakeProvider(responses), Store(self.path), **options)
         self.runtimes.append(runtime)
         return runtime

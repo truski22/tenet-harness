@@ -1,4 +1,5 @@
 """Execution of a single run, from accepted request to a finished, persisted outcome."""
+
 import logging
 from threading import Event
 from typing import Any, Callable
@@ -28,9 +29,21 @@ log = logging.getLogger(__name__)
 class RunExecutor:
     """Runs one request to completion. Stateless between runs, so many can execute concurrently."""
 
-    def __init__(self, registry: Registry, provider: Provider, store: RunStore, checkpointer, gate: ModelGate,
-                 messages: Messages, config_for: Callable[[str], RunnableConfig], max_tools: int, run_timeout: float, context_window: int,
-                 governance: Governance, token_limit: int | None = None):
+    def __init__(
+        self,
+        registry: Registry,
+        provider: Provider,
+        store: RunStore,
+        checkpointer,
+        gate: ModelGate,
+        messages: Messages,
+        config_for: Callable[[str], RunnableConfig],
+        max_tools: int,
+        run_timeout: float,
+        context_window: int,
+        governance: Governance,
+        token_limit: int | None = None,
+    ):
         self.registry, self.provider, self.store, self.checkpointer = registry, provider, store, checkpointer
         self.gate, self.messages, self.config_for = gate, messages, config_for
         self.max_tools, self.run_timeout, self.context_window = max_tools, run_timeout, context_window
@@ -58,8 +71,11 @@ class RunExecutor:
             emit("done", status="cancelled", message=self.messages.cancelled, data=meter.summary())
             self.store.finish(run_id, "cancelled")
         except (LoopDetected, BudgetExceeded) as exc:
-            kind, text = (("loop_detected", self.messages.loop_detected) if isinstance(exc, LoopDetected)
-                          else ("budget_exceeded", self.messages.budget_exceeded))
+            kind, text = (
+                ("loop_detected", self.messages.loop_detected)
+                if isinstance(exc, LoopDetected)
+                else ("budget_exceeded", self.messages.budget_exceeded)
+            )
             log.warning("Run %s stopped: %s (%s)", run_id, exc.code, exc)
             self.store.audit(run_id, thread_id, kind, None, {"detail": str(exc)})
             emit(kind, message=text)
@@ -75,8 +91,9 @@ class RunExecutor:
         finally:
             self.store.record_usage(run_id, meter.input_tokens, meter.output_tokens, meter.calls)
 
-    def _execute(self, request: RunRequest, context: RunContext, meter: UsageMeter,
-                 resume: dict | None = None) -> tuple[str, str]:
+    def _execute(
+        self, request: RunRequest, context: RunContext, meter: UsageMeter, resume: dict | None = None
+    ) -> tuple[str, str]:
         """Prepare the turn, run the agent graph; returns (final reply, previous assistant reply)."""
         agent = self.registry.get(request.agent_id)
         config = self.config_for(request.thread_id)
@@ -92,21 +109,24 @@ class RunExecutor:
                 raise TypeError("Agent context must be plain text.")
             base_prompt = prompt
         toolsets = {ts.id: ts for ts in agent.toolsets if ts.always_on or ts.available()}
-        binder = ToolsetBinder(self.provider, toolsets, base_prompt, self.context_window,
-                               expose_meta_tool=not policy_reply)
+        binder = ToolsetBinder(
+            self.provider, toolsets, base_prompt, self.context_window, expose_meta_tool=not policy_reply
+        )
         active = [] if policy_reply else select_toolsets(agent, toolsets, request.text, history)
         binder.fit(active)
         log.info("Run %s toolsets: %s", request.run_id, ",".join(binder.binding.active) or "-")
 
         executor = ToolExecutor(context, binder, toolsets, self.max_tools, self.governance)
-        graph = build_graph(ModelNode(context, binder, agent, self.gate, policy_reply, meter), executor,
-                            self.checkpointer)
+        graph = build_graph(
+            ModelNode(context, binder, agent, self.gate, policy_reply, meter), executor, self.checkpointer
+        )
         if resume:
             self._answer_open_calls(graph, config, executor, resume, context)
             return self._stream(graph, config, None, context), previous
         self._repair_interrupted(graph, config)
-        return self._stream(graph, config, {"messages": [HumanMessage(content=request.text, id=request.run_id)]},
-                            context), previous
+        return self._stream(
+            graph, config, {"messages": [HumanMessage(content=request.text, id=request.run_id)]}, context
+        ), previous
 
     @staticmethod
     def _outstanding(graph, config: RunnableConfig) -> dict[Any, Any]:
@@ -124,21 +144,34 @@ class RunExecutor:
         """Close tool calls left open by a crashed run so the model never replays a side effect."""
         outstanding = cls._outstanding(graph, config)
         if outstanding:
-            graph.update_state(config, {"messages": [
-                ToolMessage(content=OUTCOME_UNKNOWN, tool_call_id=key, status="error")
-                for key in outstanding]}, as_node="tools")
+            graph.update_state(
+                config,
+                {
+                    "messages": [
+                        ToolMessage(content=OUTCOME_UNKNOWN, tool_call_id=key, status="error")
+                        for key in outstanding
+                    ]
+                },
+                as_node="tools",
+            )
 
     @classmethod
-    def _answer_open_calls(cls, graph, config: RunnableConfig, executor: ToolExecutor, approval: dict,
-                           context: RunContext) -> None:
+    def _answer_open_calls(
+        cls, graph, config: RunnableConfig, executor: ToolExecutor, approval: dict, context: RunContext
+    ) -> None:
         """Apply a decided approval to the suspended turn so the graph can continue from its checkpoint."""
         outstanding = cls._outstanding(graph, config)
         if approval["tool_call_id"] not in outstanding:
             raise ValueError("The suspended tool call is no longer in the conversation.")
-        context.emit("approval_resolved", name=approval["tool"], status=approval["status"],
-                     data={"approval_id": approval["id"], "decided_by": approval["decided_by"]})
-        graph.update_state(config, {"messages": executor.resume(list(outstanding.values()), approval)},
-                           as_node="tools")
+        context.emit(
+            "approval_resolved",
+            name=approval["tool"],
+            status=approval["status"],
+            data={"approval_id": approval["id"], "decided_by": approval["decided_by"]},
+        )
+        graph.update_state(
+            config, {"messages": executor.resume(list(outstanding.values()), approval)}, as_node="tools"
+        )
 
     @staticmethod
     def _stream(graph, config: RunnableConfig, payload: dict | None, context: RunContext) -> str:
@@ -153,8 +186,12 @@ class RunExecutor:
             if isinstance(chunk.content, str) and chunk.content:
                 context.emit("token", text=chunk.content)
         final = graph.get_state(config).values["messages"][-1]
-        if not isinstance(final, AIMessage) or final.tool_calls \
-                or not isinstance(final.content, str) or not final.content.strip():
+        if (
+            not isinstance(final, AIMessage)
+            or final.tool_calls
+            or not isinstance(final.content, str)
+            or not final.content.strip()
+        ):
             raise ValueError("No final text answer returned.")
         context.check()
         return final.content.strip()

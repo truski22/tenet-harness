@@ -1,4 +1,5 @@
 """Router contract: choose which optional toolsets a turn needs."""
+
 from typing import Protocol
 
 from ..tools import Toolset

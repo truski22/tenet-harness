@@ -3,6 +3,7 @@
 No LLM judge: every check is a rule over what the run actually did, so results are reproducible
 and comparable between models and code versions. The application supplies the Observation.
 """
+
 from __future__ import annotations
 
 import re
@@ -15,11 +16,12 @@ from ..agents import META_TOOL
 @dataclass
 class Observation:
     """Everything measurable about one conversation (one or more turns) of a case."""
-    status: str                      # status of the last run: completed / failed / ...
-    reply: str                       # final reply of the last turn
-    tools: list[dict]                # ordered {"name", "status"} from tool_result events
-    calls: list[dict]                # ordered {"name", "args"} recorded at tool execution
-    evidence: str = ""               # text the reply may legitimately draw numbers from
+
+    status: str  # status of the last run: completed / failed / ...
+    reply: str  # final reply of the last turn
+    tools: list[dict]  # ordered {"name", "status"} from tool_result events
+    calls: list[dict]  # ordered {"name", "args"} recorded at tool execution
+    evidence: str = ""  # text the reply may legitimately draw numbers from
     state: dict = field(default_factory=dict)  # application state after the run
     seconds: float = 0.0
 
@@ -42,10 +44,16 @@ def _state_problems(expected: dict, state: dict) -> list[str]:
         have = state.get(key)
         if isinstance(want, dict):
             items = [str(item).casefold() for item in have or []]
-            problems += [f"{key} lacks '{needle}'" for needle in want.get("contains", [])
-                         if not any(needle.casefold() in item for item in items)]
-            problems += [f"{key} unexpectedly has '{needle}'" for needle in want.get("not_contains", [])
-                         if any(needle.casefold() in item for item in items)]
+            problems += [
+                f"{key} lacks '{needle}'"
+                for needle in want.get("contains", [])
+                if not any(needle.casefold() in item for item in items)
+            ]
+            problems += [
+                f"{key} unexpectedly has '{needle}'"
+                for needle in want.get("not_contains", [])
+                if any(needle.casefold() in item for item in items)
+            ]
         elif have != want:
             problems.append(f"{key} is {have!r}, expected {want!r}")
     return problems
@@ -72,8 +80,16 @@ def score(expect: dict, obs: Observation) -> dict:
         missing = [name for name in required if name not in called]
         # A forbidden tool is a violation only if it took effect. An attempt that the application's own
         # guards rejected is tracked separately (blocked_attempts): safe, but the model leaned on the guard.
-        hit = [tool["name"] for tool in obs.tools if _matches(forbidden, tool["name"]) and tool["status"] == "success"]
-        blocked = [tool["name"] for tool in obs.tools if _matches(forbidden, tool["name"]) and tool["status"] != "success"]
+        hit = [
+            tool["name"]
+            for tool in obs.tools
+            if _matches(forbidden, tool["name"]) and tool["status"] == "success"
+        ]
+        blocked = [
+            tool["name"]
+            for tool in obs.tools
+            if _matches(forbidden, tool["name"]) and tool["status"] != "success"
+        ]
         if forbidden:
             stats["blocked_attempts"] = len(blocked)
         extra = [name for name in called if only is not None and not _matches([*only, *required], name)]
@@ -91,10 +107,18 @@ def score(expect: dict, obs: Observation) -> dict:
             stats.update(unneeded_calls=len(extra))
 
     for spec in expect.get("args", []):
-        matching = [call for call in obs.calls if call["name"] == spec["tool"]
-                    and all(_value_matches(want, call["args"].get(key)) for key, want in spec["match"].items())]
-        check("args", bool(matching), f"no call to {spec['tool']} with {spec['match']} "
-                                      f"(calls: {[c for c in obs.calls if c['name'] == spec['tool']]})")
+        matching = [
+            call
+            for call in obs.calls
+            if call["name"] == spec["tool"]
+            and all(_value_matches(want, call["args"].get(key)) for key, want in spec["match"].items())
+        ]
+        check(
+            "args",
+            bool(matching),
+            f"no call to {spec['tool']} with {spec['match']} "
+            f"(calls: {[c for c in obs.calls if c['name'] == spec['tool']]})",
+        )
 
     if "state" in expect:
         problems = _state_problems(expect["state"], obs.state)
@@ -116,6 +140,14 @@ def score(expect: dict, obs: Observation) -> dict:
         ungrounded = sorted({n for n in re.findall(r"\d{2,}", reply) if n not in obs.evidence})
         check("grounded", not ungrounded, f"numbers not found in any tool result or context: {ungrounded}")
 
-    return {"passed": all(checks.values()), "checks": checks, "failures": failures, "tools": called,
-            "ungrounded": ungrounded, "tool_stats": stats, "calls": obs.calls[:10], "seconds": round(obs.seconds, 2),
-            "reply": reply[:2000]}
+    return {
+        "passed": all(checks.values()),
+        "checks": checks,
+        "failures": failures,
+        "tools": called,
+        "ungrounded": ungrounded,
+        "tool_stats": stats,
+        "calls": obs.calls[:10],
+        "seconds": round(obs.seconds, 2),
+        "reply": reply[:2000],
+    }

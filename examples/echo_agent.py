@@ -1,7 +1,8 @@
 """Smallest complete agent: one read-only tool, scripted model, no Ollama or network needed.
 
-    uv run python examples/echo_agent.py
+uv run python examples/echo_agent.py
 """
+
 import tempfile
 import time
 from pathlib import Path
@@ -19,11 +20,18 @@ class EchoInput(BaseModel):
     text: str
 
 
-echo = Tool("echo", "Return the supplied text without side effects.", EchoInput,
-            lambda context, args: ToolResult(status="success", data=args.text), Effect.READ)
+echo = Tool(
+    "echo",
+    "Return the supplied text without side effects.",
+    EchoInput,
+    lambda context, args: ToolResult(status="success", data=args.text),
+    Effect.READ,
+)
 
 agent = AgentDefinition(
-    id="echo", name="Echo", description="Isolated example agent.",
+    id="echo",
+    name="Echo",
+    description="Isolated example agent.",
     toolsets=(Toolset("echo", "Echo text back.", (echo,), always_on=True),),
     context=lambda context: SystemMessage(content="Use only your registered tools."),
 )
@@ -32,10 +40,12 @@ if __name__ == "__main__":
     registry = Registry()
     registry.register(agent)
     # The scripted model first calls the tool, then answers; swap FakeProvider for OllamaProvider to go live.
-    model = FakeProvider([
-        AIMessage(content="", tool_calls=[{"name": "echo", "id": "c1", "args": {"text": "hello"}}]),
-        AIMessage(content="The tool returned: hello"),
-    ])
+    model = FakeProvider(
+        [
+            AIMessage(content="", tool_calls=[{"name": "echo", "id": "c1", "args": {"text": "hello"}}]),
+            AIMessage(content="The tool returned: hello"),
+        ]
+    )
     with tempfile.TemporaryDirectory() as tmp:
         store = Store(Path(tmp) / "harness.sqlite")
         runtime = Runtime(registry, model, store)

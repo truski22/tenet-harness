@@ -1,10 +1,12 @@
 """User-facing runtime texts, injectable so applications choose the language."""
+
 from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
 class Messages:
     """User-facing runtime texts. Applications inject their own language; codes stay stable."""
+
     empty_message: str = "The message is empty."
     idempotency_conflict: str = "The run ID was already used with a different message."
     other_agent: str = "The conversation belongs to another agent."

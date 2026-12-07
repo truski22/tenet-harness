@@ -1,4 +1,5 @@
 """Detection of agents that repeat themselves or keep failing."""
+
 import json
 from dataclasses import dataclass
 
@@ -13,6 +14,7 @@ class LoopPolicy:
     attempts are refused and the model is told to stop. After ``max_blocked_calls`` refusals, or
     ``max_consecutive_errors`` failed tool calls in a row, the run is stopped with LoopDetected.
     """
+
     max_identical_calls: int = 3
     max_blocked_calls: int = 2
     max_consecutive_errors: int = 4
@@ -36,8 +38,10 @@ class LoopDetector:
         self._blocked += 1
         if self._blocked > self.policy.max_blocked_calls:
             raise LoopDetected(f"{name} repeated with identical arguments.")
-        return (f"This exact call to {name} was already made {self.policy.max_identical_calls} times in this "
-                "run. Do not repeat it; answer with the information you already have.")
+        return (
+            f"This exact call to {name} was already made {self.policy.max_identical_calls} times in this "
+            "run. Do not repeat it; answer with the information you already have."
+        )
 
     def record(self, name: str, args: dict, status: str) -> None:
         """Register an executed call and its result status."""

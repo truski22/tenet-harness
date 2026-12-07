@@ -1,4 +1,5 @@
 """Concurrency limit for model calls, shared by runs and background jobs."""
+
 from contextlib import contextmanager
 from threading import Condition
 from typing import Callable

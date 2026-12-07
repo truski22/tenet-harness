@@ -1,4 +1,5 @@
 """Deterministic fakes for testing agents without a real model or database. Part of the public API."""
+
 from threading import Lock
 from typing import Any
 
@@ -51,8 +52,15 @@ class InMemoryStore:
     def conversations(self) -> list[dict]:
         with self._lock:
             rows = sorted(self._conversations.values(), key=lambda c: c["updated_at"], reverse=True)
-            return [{"id": c["thread_id"], "title": c["title"], "updated_at": c["updated_at"],
-                     "agent_id": c["agent_id"]} for c in rows]
+            return [
+                {
+                    "id": c["thread_id"],
+                    "title": c["title"],
+                    "updated_at": c["updated_at"],
+                    "agent_id": c["agent_id"],
+                }
+                for c in rows
+            ]
 
     def conversation(self, thread_id: str) -> dict | None:
         with self._lock:
@@ -67,8 +75,12 @@ class InMemoryStore:
                 row["updated_at"] = now
             else:
                 self._conversations[thread_id] = {
-                    "thread_id": thread_id, "title": " ".join(text.split())[:60] or "Conversation",
-                    "created_at": now, "updated_at": now, "agent_id": agent_id}
+                    "thread_id": thread_id,
+                    "title": " ".join(text.split())[:60] or "Conversation",
+                    "created_at": now,
+                    "updated_at": now,
+                    "agent_id": agent_id,
+                }
 
     def delete_thread(self, thread_id: str) -> None:
         with self._lock:
@@ -90,10 +102,20 @@ class InMemoryStore:
         with self._lock:
             if run_id in self._runs:
                 raise ValueError("Duplicate run id.")
-            self._runs[run_id] = {"id": run_id, "thread_id": thread_id, "agent_id": agent_id, "user_text": text,
-                                  "status": "accepted", "started_at": timestamp(), "finished_at": None,
-                                  "reply": None, "error": None, "input_tokens": 0, "output_tokens": 0,
-                                  "model_calls": 0}
+            self._runs[run_id] = {
+                "id": run_id,
+                "thread_id": thread_id,
+                "agent_id": agent_id,
+                "user_text": text,
+                "status": "accepted",
+                "started_at": timestamp(),
+                "finished_at": None,
+                "reply": None,
+                "error": None,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "model_calls": 0,
+            }
 
     def set_status(self, run_id: str, status: str) -> None:
         with self._lock:
@@ -101,22 +123,49 @@ class InMemoryStore:
 
     def record_usage(self, run_id: str, input_tokens: int, output_tokens: int, calls: int) -> None:
         with self._lock:
-            self._runs[run_id].update(input_tokens=input_tokens, output_tokens=output_tokens, model_calls=calls)
+            self._runs[run_id].update(
+                input_tokens=input_tokens, output_tokens=output_tokens, model_calls=calls
+            )
 
     def usage_since(self, since: str) -> dict:
         with self._lock:
             runs = [r for r in self._runs.values() if r["started_at"] >= since]
-            return {"input_tokens": sum(r.get("input_tokens", 0) for r in runs),
-                    "output_tokens": sum(r.get("output_tokens", 0) for r in runs),
-                    "model_calls": sum(r.get("model_calls", 0) for r in runs), "runs": len(runs)}
+            return {
+                "input_tokens": sum(r.get("input_tokens", 0) for r in runs),
+                "output_tokens": sum(r.get("output_tokens", 0) for r in runs),
+                "model_calls": sum(r.get("model_calls", 0) for r in runs),
+                "runs": len(runs),
+            }
 
-    def create_approval(self, approval_id: str, run_id: str, thread_id: str, tool: str, effect: str,
-                        args: dict, rule_id: str | None, reason: str, tool_call_id: str = "") -> dict:
+    def create_approval(
+        self,
+        approval_id: str,
+        run_id: str,
+        thread_id: str,
+        tool: str,
+        effect: str,
+        args: dict,
+        rule_id: str | None,
+        reason: str,
+        tool_call_id: str = "",
+    ) -> dict:
         with self._lock:
-            record = {"id": approval_id, "run_id": run_id, "thread_id": thread_id, "tool": tool,
-                      "effect": effect, "args": dict(args), "rule_id": rule_id, "reason": reason,
-                      "status": "pending", "requested_at": timestamp(), "decided_at": None,
-                      "decided_by": None, "note": None, "tool_call_id": tool_call_id}
+            record = {
+                "id": approval_id,
+                "run_id": run_id,
+                "thread_id": thread_id,
+                "tool": tool,
+                "effect": effect,
+                "args": dict(args),
+                "rule_id": rule_id,
+                "reason": reason,
+                "status": "pending",
+                "requested_at": timestamp(),
+                "decided_at": None,
+                "decided_by": None,
+                "note": None,
+                "tool_call_id": tool_call_id,
+            }
             self._approvals[approval_id] = record
             return dict(record)
 
@@ -135,14 +184,27 @@ class InMemoryStore:
 
     def approvals(self, run_id: str | None = None, status: str | None = None) -> list[dict]:
         with self._lock:
-            return [dict(a) for a in self._approvals.values()
-                    if (run_id is None or a["run_id"] == run_id) and (status is None or a["status"] == status)]
+            return [
+                dict(a)
+                for a in self._approvals.values()
+                if (run_id is None or a["run_id"] == run_id) and (status is None or a["status"] == status)
+            ]
 
-    def audit(self, run_id: str, thread_id: str, kind: str, tool: str | None = None,
-              data: dict | None = None) -> None:
+    def audit(
+        self, run_id: str, thread_id: str, kind: str, tool: str | None = None, data: dict | None = None
+    ) -> None:
         with self._lock:
-            self._audit.append({"id": len(self._audit) + 1, "ts": timestamp(), "run_id": run_id,
-                                "thread_id": thread_id, "kind": kind, "tool": tool, "data": dict(data or {})})
+            self._audit.append(
+                {
+                    "id": len(self._audit) + 1,
+                    "ts": timestamp(),
+                    "run_id": run_id,
+                    "thread_id": thread_id,
+                    "kind": kind,
+                    "tool": tool,
+                    "data": dict(data or {}),
+                }
+            )
 
     def audit_entries(self, run_id: str | None = None, limit: int = 500) -> list[dict]:
         with self._lock:
@@ -155,8 +217,14 @@ class InMemoryStore:
     def event(self, run_id: str, thread_id: str, kind: str, **data: Any) -> dict:
         with self._lock:
             events = self._events.setdefault(run_id, [])
-            event = {"version": 1, "sequence": len(events) + 1, "run_id": run_id,
-                     "thread_id": thread_id, "type": kind, **data}
+            event = {
+                "version": 1,
+                "sequence": len(events) + 1,
+                "run_id": run_id,
+                "thread_id": thread_id,
+                "type": kind,
+                **data,
+            }
             events.append(event)
             return event
 
@@ -168,8 +236,14 @@ class InMemoryStore:
         with self._lock:
             if sum(j["status"] in {"pending", "running"} for j in self._memory.values()) >= 32:
                 raise ValueError("Memory queue is full.")
-            self._memory[run_id] = {"run_id": run_id, "agent_id": agent_id, "thread_id": thread_id,
-                                    "user_text": text, "previous_reply": previous, "status": "pending"}
+            self._memory[run_id] = {
+                "run_id": run_id,
+                "agent_id": agent_id,
+                "thread_id": thread_id,
+                "user_text": text,
+                "previous_reply": previous,
+                "status": "pending",
+            }
 
     def next_memory(self) -> dict | None:
         with self._lock:

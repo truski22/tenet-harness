@@ -51,7 +51,9 @@ def test_runtime_runs_on_the_in_memory_store():
     registry = Registry()
     registry.register(AgentDefinition("a", "A", "", (), lambda ctx: SystemMessage(content="Test.")))
     store = InMemoryStore()
-    runtime = Runtime(registry, FakeProvider([AIMessage(content="Hi there")]), store, checkpointer=MemorySaver())
+    runtime = Runtime(
+        registry, FakeProvider([AIMessage(content="Hi there")]), store, checkpointer=MemorySaver()
+    )
     try:
         runtime.submit(RunRequest(run_id="r", thread_id="t", agent_id="a", text="hello"))
         assert runtime.wait("r", 5)
@@ -82,8 +84,10 @@ def test_audit_log_keeps_order_and_filters_by_run(store):
     store.audit("r2", "t", "tool_outcome", "close", {"status": "success"})
     store.audit("r1", "t", "tool_outcome", "close", {"status": "error"})
     entries = store.audit_entries("r1")
-    assert [(e["kind"], e["data"]) for e in entries] == [("tool_decision", {"decision": "allow"}),
-                                                          ("tool_outcome", {"status": "error"})]
+    assert [(e["kind"], e["data"]) for e in entries] == [
+        ("tool_decision", {"decision": "allow"}),
+        ("tool_outcome", {"status": "error"}),
+    ]
     assert len(store.audit_entries()) == 3 and len(store.audit_entries(limit=2)) == 2
 
 
