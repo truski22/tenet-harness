@@ -1,0 +1,27 @@
+# Development plan
+
+One item per day, each delivered as a pull request merged into `main` with a green pipeline
+(see [AGENTS.md](AGENTS.md)). Tick an item in the same pull request that delivers it.
+
+- [x] Day 0 — CI gates for multi-agent development: split pipeline, coverage threshold, format check,
+      conventions checker, build and minimal-install checks, secret scan, PR template, dependabot
+- [ ] Day 1 — Typed run events: a closed set of pydantic event models in `runtime/events.py`
+- [ ] Day 2 — Runtime and stores emit and persist typed events; old stored events still load
+- [ ] Day 3 — `mypy --strict` on contracts: `tools`, `agents`, `runs`, `policy`, `errors`, `messages`
+- [ ] Day 4 — `mypy --strict` on `runtime/`, `providers/`, `storage/`; strict mode enforced in CI
+- [ ] Day 5 — Wider ruff rule set (isort, bugbear, pyupgrade, simplify) and the fixes it requires
+- [ ] Day 6 — Cross-provider evaluation report: one suite against several providers, side by side
+- [ ] Day 7 — `tenet` CLI: `run`, `eval`, `events <run_id>`
+- [ ] Day 8 — HTTP server (optional extra): approval endpoints — list, approve, reject
+- [ ] Day 9 — HTTP server: submit runs and stream run events (SSE)
+- [ ] Day 10 — MCP client: load an MCP server's tools as a `Toolset`
+- [ ] Day 11 — MCP client: effect mapping, external marking, tests against an in-process fake server
+- [ ] Day 12 — MCP server: expose a `Toolset` as an MCP server
+- [ ] Day 13 — OpenTelemetry traces for runs, model calls and tool calls (optional extra)
+- [ ] Day 14 — OpenTelemetry metrics: tokens, latency, tool outcomes
+- [ ] Day 15 — Postgres `RunStore` (optional extra)
+- [ ] Day 16 — Store contract suite runs on in-memory, SQLite and Postgres; Postgres service in CI
+- [ ] Day 17 — Provider retries with backoff for transient errors, and timeouts
+- [ ] Day 18 — Dockerfile and docker-compose example (server + Postgres), image build in CI
+- [ ] Day 19 — Helm chart, linted in CI
+- [ ] Day 20 — Architecture doc, CHANGELOG, README roadmap update, release 0.2.0
