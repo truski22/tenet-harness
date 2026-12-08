@@ -63,6 +63,28 @@ Toolset fields: `summary` (shown by `use_toolset`), `keywords` / `examples` (rou
 `available` (unconfigured toolsets are never bound) and `external`. Raise `ToolError` for expected
 failures; unexpected exceptions become a generic error result and never leak details to the model.
 
+## Run events
+
+Every run writes an ordered, replayable event log (`store.events(run_id, after=sequence)`). Each event type has
+its own frozen pydantic model, so clients get precise types instead of dictionaries:
+
+```python
+from tenet_harness import parse_events
+from tenet_harness.runtime.events import DoneEvent, ToolResultEvent
+
+for event in parse_events(store.events(run_id)):
+    match event:
+        case ToolResultEvent(name=name, status=status):
+            print(f"{name}: {status}")
+        case DoneEvent(status=status, data=usage):
+            print(status, usage.output_tokens if usage else 0)
+```
+
+Types: `start`, `resumed`, `suspended`, `reset`, `token`, `tool_start`, `tool_result`, `reply`, `memory_queued`,
+`memory_saved`, `memory_failed`, `warning`, `error`, `loop_detected`, `budget_exceeded`, `approval_required`,
+`approval_resolved` and `done` (always last). `parse_event` rejects unknown types and malformed payloads;
+`event_json_schema()` exports the union as JSON Schema for clients in other languages.
+
 ## Package layout
 
 ```
@@ -98,7 +120,7 @@ Done and still open, in order:
 1. ~~Split `Runtime._run`; per-run cancellation and concurrent runs; storage protocol~~ (done in 0.1)
 2. ~~Policy-as-code, human approval, loop detection, token budgets, audit log~~ (done in 0.1)
 3. ~~Provider adapters (Anthropic, OpenAI-compatible) and provider capabilities~~ (done); a cross-provider eval report is still open
-4. Typed run events, `mypy --strict`
+4. Typed run events (models and parsing done; runtime emission in progress), `mypy --strict`
 5. ~~Durable approvals that survive a restart~~ (done); approval endpoints in a server entrypoint
 6. MCP client / server adapters
 7. OpenTelemetry traces and metrics
