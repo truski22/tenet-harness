@@ -5,6 +5,7 @@ from typing import Any
 
 from langchain_core.messages import AIMessage
 
+from .events import build_event, event_payload
 from .providers.base import Capabilities
 from .storage.sqlite import timestamp
 
@@ -217,14 +218,7 @@ class InMemoryStore:
     def event(self, run_id: str, thread_id: str, kind: str, **data: Any) -> dict:
         with self._lock:
             events = self._events.setdefault(run_id, [])
-            event = {
-                "version": 1,
-                "sequence": len(events) + 1,
-                "run_id": run_id,
-                "thread_id": thread_id,
-                "type": kind,
-                **data,
-            }
+            event = event_payload(build_event(len(events) + 1, run_id, thread_id, kind, data))
             events.append(event)
             return event
 

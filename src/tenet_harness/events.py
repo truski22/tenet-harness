@@ -1,0 +1,333 @@
+"""Run events: a closed set of typed event models, discriminated by ``type``.
+
+Stores validate every event against these models before persisting it, and consumers parse stored or streamed
+events with :func:`parse_event` (strict) or :func:`load_event` (tolerant of events written by older versions).
+"""
+
+from __future__ import annotations
+
+from typing import Annotated, Any, Literal, Union
+
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+
+__all__ = [
+    "ApprovalDecision",
+    "ApprovalOutcome",
+    "ApprovalRequest",
+    "ApprovalRequiredEvent",
+    "ApprovalResolvedEvent",
+    "BaseEvent",
+    "BudgetExceededEvent",
+    "DoneEvent",
+    "EVENT_MODELS",
+    "EVENT_TYPES",
+    "ErrorEvent",
+    "FinalStatus",
+    "LoopDetectedEvent",
+    "MemoryFailedEvent",
+    "MemoryQueuedEvent",
+    "MemorySavedEvent",
+    "ReplyEvent",
+    "ResetEvent",
+    "ResumedEvent",
+    "StartEvent",
+    "StoredEvent",
+    "SuspendedEvent",
+    "TERMINAL_EVENT_TYPES",
+    "TokenEvent",
+    "ToolResultEvent",
+    "ToolStartEvent",
+    "ToolStatus",
+    "TypedRunEvent",
+    "UnknownEvent",
+    "Usage",
+    "WarningEvent",
+    "build_event",
+    "event_json_schema",
+    "event_payload",
+    "load_event",
+    "load_events",
+    "parse_event",
+    "parse_events",
+]
+
+ToolStatus = Literal["success", "clarification_required", "error"]
+FinalStatus = Literal["completed", "failed", "cancelled"]
+ApprovalOutcome = Literal["approved", "rejected", "expired", "cancelled"]
+
+
+class Usage(BaseModel):
+    """TokenEvent and call usage of a run, attached to its ``done`` event."""
+
+    model_config = ConfigDict(frozen=True)
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    model_calls: int = 0
+    estimated_calls: int = 0
+
+
+class ApprovalRequest(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    approval_id: str
+    effect: Literal["read", "write", "destructive"]
+    args: dict[str, Any] = Field(default_factory=dict)
+    rule_id: str | None = None
+
+
+class ApprovalDecision(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    approval_id: str
+    decided_by: str | None = None
+
+
+class BaseEvent(BaseModel):
+    """Fields every run event carries."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    version: Literal[1] = 1
+    sequence: int = Field(ge=1)
+    run_id: str
+    thread_id: str
+
+
+class StartEvent(BaseEvent):
+    type: Literal["start"] = "start"
+
+
+class ResumedEvent(BaseEvent):
+    """A suspended run continued after its approval was decided."""
+
+    type: Literal["resumed"] = "resumed"
+
+
+class SuspendedEvent(BaseEvent):
+    """The runtime stopped while the run awaited approval; the run continues once it is decided."""
+
+    type: Literal["suspended"] = "suspended"
+
+
+class ResetEvent(BaseEvent):
+    """Tokens streamed so far belong to a turn that ended in tool calls; clients discard them."""
+
+    type: Literal["reset"] = "reset"
+
+
+class TokenEvent(BaseEvent):
+    type: Literal["token"] = "token"
+    text: str
+
+
+class ToolStartEvent(BaseEvent):
+    type: Literal["tool_start"] = "tool_start"
+    name: str
+
+
+class ToolResultEvent(BaseEvent):
+    type: Literal["tool_result"] = "tool_result"
+    name: str
+    status: ToolStatus
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
+class ReplyEvent(BaseEvent):
+    type: Literal["reply"] = "reply"
+    text: str
+
+
+class MemoryQueuedEvent(BaseEvent):
+    type: Literal["memory_queued"] = "memory_queued"
+
+
+class MemorySavedEvent(BaseEvent):
+    type: Literal["memory_saved"] = "memory_saved"
+    data: Any = None
+
+
+class MemoryFailedEvent(BaseEvent):
+    type: Literal["memory_failed"] = "memory_failed"
+    message: str
+
+
+class WarningEvent(BaseEvent):
+    type: Literal["warning"] = "warning"
+    message: str
+
+
+class ErrorEvent(BaseEvent):
+    type: Literal["error"] = "error"
+    message: str
+
+
+class LoopDetectedEvent(BaseEvent):
+    type: Literal["loop_detected"] = "loop_detected"
+    message: str
+    name: str | None = None
+
+
+class BudgetExceededEvent(BaseEvent):
+    type: Literal["budget_exceeded"] = "budget_exceeded"
+    message: str
+
+
+class ApprovalRequiredEvent(BaseEvent):
+    type: Literal["approval_required"] = "approval_required"
+    name: str
+    message: str
+    data: ApprovalRequest
+
+
+class ApprovalResolvedEvent(BaseEvent):
+    type: Literal["approval_resolved"] = "approval_resolved"
+    name: str
+    status: ApprovalOutcome
+    data: ApprovalDecision
+
+
+class DoneEvent(BaseEvent):
+    """Always the last event of a run attempt."""
+
+    type: Literal["done"] = "done"
+    status: FinalStatus
+    message: str | None = None
+    data: Usage | None = None
+
+
+EVENT_MODELS: tuple[type[BaseEvent], ...] = (
+    StartEvent,
+    ResumedEvent,
+    SuspendedEvent,
+    ResetEvent,
+    TokenEvent,
+    ToolStartEvent,
+    ToolResultEvent,
+    ReplyEvent,
+    MemoryQueuedEvent,
+    MemorySavedEvent,
+    MemoryFailedEvent,
+    WarningEvent,
+    ErrorEvent,
+    LoopDetectedEvent,
+    BudgetExceededEvent,
+    ApprovalRequiredEvent,
+    ApprovalResolvedEvent,
+    DoneEvent,
+)
+"""Every run event model, in no particular order."""
+
+TypedRunEvent = Annotated[
+    Union[
+        StartEvent,
+        ResumedEvent,
+        SuspendedEvent,
+        ResetEvent,
+        TokenEvent,
+        ToolStartEvent,
+        ToolResultEvent,
+        ReplyEvent,
+        MemoryQueuedEvent,
+        MemorySavedEvent,
+        MemoryFailedEvent,
+        WarningEvent,
+        ErrorEvent,
+        LoopDetectedEvent,
+        BudgetExceededEvent,
+        ApprovalRequiredEvent,
+        ApprovalResolvedEvent,
+        DoneEvent,
+    ],
+    Field(discriminator="type"),
+]
+"""Any run event. Narrow it with ``isinstance`` or ``match`` on the concrete classes."""
+
+_ADAPTER: TypeAdapter[TypedRunEvent] = TypeAdapter(TypedRunEvent)
+
+EVENT_TYPES: dict[str, type[BaseEvent]] = {
+    model.model_fields["type"].default: model for model in EVENT_MODELS
+}
+"""Event ``type`` value to its model."""
+
+TERMINAL_EVENT_TYPES = frozenset({"done", "suspended"})
+"""Event types after which a run attempt produces no further events (memory events excepted)."""
+
+
+def parse_event(payload: dict[str, Any]) -> TypedRunEvent:
+    """Validate one stored or streamed event and return its typed model.
+
+    Raises ``pydantic.ValidationError`` for an unknown ``type`` or a payload that does not match its model.
+    """
+    return _ADAPTER.validate_python(payload)
+
+
+def parse_events(payloads: list[dict[str, Any]]) -> list[TypedRunEvent]:
+    return [parse_event(payload) for payload in payloads]
+
+
+def event_json_schema() -> dict[str, Any]:
+    """JSON Schema of the event union, for clients in other languages."""
+    return _ADAPTER.json_schema()
+
+
+class UnknownEvent(BaseModel):
+    """An event this version cannot describe (written by a newer or a much older version). Kept, not dropped."""
+
+    model_config = ConfigDict(frozen=True)
+
+    type: str
+    sequence: int = 0
+    run_id: str = ""
+    thread_id: str = ""
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+StoredEvent = Union[TypedRunEvent, UnknownEvent]
+"""What :func:`load_event` returns: a typed event, or an :class:`UnknownEvent` that could not be upgraded."""
+
+
+def build_event(sequence: int, run_id: str, thread_id: str, kind: str, data: dict[str, Any]) -> TypedRunEvent:
+    """Validate a new event before it is persisted. Raises ``ValidationError`` if it matches no model."""
+    return parse_event(
+        {"version": 1, "sequence": sequence, "run_id": run_id, "thread_id": thread_id, "type": kind, **data}
+    )
+
+
+def event_payload(event: BaseEvent) -> dict[str, Any]:
+    """The JSON-compatible dictionary stores persist and return. Unset optional fields are omitted."""
+    return event.model_dump(mode="json", exclude_none=True)
+
+
+def load_event(payload: dict[str, Any]) -> StoredEvent:
+    """Parse a stored event, tolerating events written by older versions.
+
+    Fields a model does not know are dropped and a missing ``version`` is assumed to be 1. If the event still does
+    not validate, or its type is unknown, an :class:`UnknownEvent` holding the raw payload is returned instead of
+    raising, so one odd row never makes a whole run's history unreadable.
+    """
+    try:
+        return parse_event(payload)
+    except ValidationError:
+        pass
+    model = EVENT_TYPES.get(str(payload.get("type")))
+    if model is not None:
+        known = {
+            key: value for key, value in payload.items() if key in model.model_fields and value is not None
+        }
+        known.setdefault("version", 1)
+        try:
+            return model.model_validate(known)  # type: ignore[return-value]  # model is a member of the union
+        except ValidationError:
+            pass
+    return UnknownEvent(
+        type=str(payload.get("type", "")),
+        sequence=payload.get("sequence", 0) if isinstance(payload.get("sequence"), int) else 0,
+        run_id=str(payload.get("run_id", "")),
+        thread_id=str(payload.get("thread_id", "")),
+        payload=dict(payload),
+    )
+
+
+def load_events(payloads: list[dict[str, Any]]) -> list[StoredEvent]:
+    return [load_event(payload) for payload in payloads]

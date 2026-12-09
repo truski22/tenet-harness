@@ -100,3 +100,29 @@ def test_usage_is_recorded_per_run_and_summed_by_date(store):
     total = store.usage_since("1970-01-01T00:00:00+00:00")
     assert total == {"input_tokens": 150, "output_tokens": 25, "model_calls": 3, "runs": 2}
     assert store.usage_since("2999-01-01T00:00:00+00:00")["runs"] == 0
+
+
+def test_stores_validate_events_before_writing(store):
+    from pydantic import ValidationError
+
+    store.new_run("r", "a", "t", "hello")
+    with pytest.raises(ValidationError):
+        store.event("r", "t", "done", status="running")
+    with pytest.raises(ValidationError):
+        store.event("r", "t", "no_such_event")
+    assert store.events("r") == []
+    assert store.event("r", "t", "start")["sequence"] == 1
+
+
+def test_stored_payloads_are_canonical(store):
+    event = store.event("r", "t", "done", status="completed", message=None, data={"input_tokens": 2})
+    assert event == {
+        "version": 1,
+        "sequence": 1,
+        "run_id": "r",
+        "thread_id": "t",
+        "type": "done",
+        "status": "completed",
+        "data": {"input_tokens": 2, "output_tokens": 0, "model_calls": 0, "estimated_calls": 0},
+    }
+    assert store.events("r") == [event]
