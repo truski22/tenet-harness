@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ..events import build_event, event_payload
+
 
 SCHEMA_VERSION = 3
 
@@ -276,14 +278,8 @@ class Store:
             sequence = db.execute(
                 "SELECT COALESCE(MAX(sequence),0)+1 FROM run_events WHERE run_id=?", (run_id,)
             ).fetchone()[0]
-            event = {
-                "version": 1,
-                "sequence": sequence,
-                "run_id": run_id,
-                "thread_id": thread_id,
-                "type": kind,
-                **data,
-            }
+            # Validated before it is written: a malformed event fails at the emitter, never in a reader.
+            event = event_payload(build_event(sequence, run_id, thread_id, kind, data))
             db.execute(
                 "INSERT INTO run_events VALUES (?,?,?)",
                 (run_id, sequence, json.dumps(event, ensure_ascii=False)),
