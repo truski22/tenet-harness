@@ -13,6 +13,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 
 from ..agents import Registry
 from ..errors import BusyError, RunRejected
+from ..events import StoredEvent, load_events
 from ..messages import Messages
 from ..policy import Policy
 from ..providers import Provider, capabilities_of
@@ -262,6 +263,14 @@ class Runtime:
             )
             handle.thread.start()
         return True
+
+    def events(self, run_id: str, after: int = 0) -> list[StoredEvent]:
+        """The run's typed events after sequence ``after`` (one page, as returned by the store).
+
+        Events written by older versions are upgraded where possible; anything else comes back as an
+        ``UnknownEvent`` rather than raising.
+        """
+        return load_events(self.store.events(run_id, after))
 
     def audit_log(self, run_id: str | None = None) -> list[dict]:
         return self.store.audit_entries(run_id)

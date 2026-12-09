@@ -15,13 +15,24 @@ from .providers import (
 from .routing import CombinedRouter, EmbeddingRouter, KeywordRouter, Router
 from .runs import RunContext, RunEvent, RunRequest
 from .redaction import default_redact
-from .runtime import Budget, LoopPolicy, Runtime, TypedRunEvent, parse_event, parse_events
+from .events import (
+    StoredEvent,
+    TypedRunEvent,
+    UnknownEvent,
+    load_event,
+    load_events,
+    parse_event,
+    parse_events,
+)
+from .runtime import Budget, LoopPolicy, Runtime
 from .storage import Store
 from .tools import Effect, Tool, ToolResult, Toolset
 
 __version__ = "0.1.0"
 
 __all__ = [
+    "load_event",
+    "load_events",
     "parse_event",
     "parse_events",
     "AgentDefinition",
@@ -60,5 +71,7 @@ __all__ = [
     "ToolError",
     "ToolResult",
     "Toolset",
+    "StoredEvent",
     "TypedRunEvent",
+    "UnknownEvent",
 ]
