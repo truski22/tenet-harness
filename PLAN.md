@@ -6,7 +6,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
 - [x] Day 0 — CI gates for multi-agent development: split pipeline, coverage threshold, format check,
       conventions checker, build and minimal-install checks, secret scan, PR template, dependabot
 - [x] Day 1 — Typed run events: a closed set of pydantic event models in `runtime/events.py`
-- [ ] Day 2 — Runtime and stores emit and persist typed events; old stored events still load
+- [x] Day 2 — Runtime and stores emit and persist typed events; old stored events still load
 - [ ] Day 3 — `mypy --strict` on contracts: `tools`, `agents`, `runs`, `policy`, `errors`, `messages`
 - [ ] Day 4 — `mypy --strict` on `runtime/`, `providers/`, `storage/`; strict mode enforced in CI
 - [ ] Day 5 — Wider ruff rule set (isort, bugbear, pyupgrade, simplify) and the fixes it requires

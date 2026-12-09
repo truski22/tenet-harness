@@ -65,14 +65,14 @@ failures; unexpected exceptions become a generic error result and never leak det
 
 ## Run events
 
-Every run writes an ordered, replayable event log (`store.events(run_id, after=sequence)`). Each event type has
-its own frozen pydantic model, so clients get precise types instead of dictionaries:
+Every run writes an ordered, replayable event log. Each event type has its own frozen pydantic model in
+`tenet_harness.events`; stores validate every event against it **before** writing, so a malformed event fails at
+the emitter and never reaches a reader. `Runtime.events(run_id, after=sequence)` returns the typed events:
 
 ```python
-from tenet_harness import parse_events
-from tenet_harness.runtime.events import DoneEvent, ToolResultEvent
+from tenet_harness.events import DoneEvent, ToolResultEvent
 
-for event in parse_events(store.events(run_id)):
+for event in runtime.events(run_id):
     match event:
         case ToolResultEvent(name=name, status=status):
             print(f"{name}: {status}")
@@ -82,14 +82,16 @@ for event in parse_events(store.events(run_id)):
 
 Types: `start`, `resumed`, `suspended`, `reset`, `token`, `tool_start`, `tool_result`, `reply`, `memory_queued`,
 `memory_saved`, `memory_failed`, `warning`, `error`, `loop_detected`, `budget_exceeded`, `approval_required`,
-`approval_resolved` and `done` (always last). `parse_event` rejects unknown types and malformed payloads;
+`approval_resolved` and `done` (always last). `parse_event` is strict. `load_event` / `load_events` read events
+written by older versions: unknown fields are dropped, and anything that still does not fit comes back as an
+`UnknownEvent` with the raw payload instead of raising. `store.events()` keeps returning plain dictionaries, and
 `event_json_schema()` exports the union as JSON Schema for clients in other languages.
 
 ## Package layout
 
 ```
 tenet_harness/
-  tools.py  agents.py  runs.py  errors.py  messages.py   # contracts: Tool/Toolset, AgentDefinition/Registry, requests and events
+  tools.py  agents.py  runs.py  events.py  errors.py  messages.py   # contracts: tools, agents, requests, typed run events
   policy.py  redaction.py                                # policy-as-code, secret masking
   runtime/      engine (Runtime facade) · executor (one run) · binding (toolset selection) · tool_executor
                 approvals · loops · budget · governance · graph (agent loop) · gate (model concurrency)
@@ -120,7 +122,7 @@ Done and still open, in order:
 1. ~~Split `Runtime._run`; per-run cancellation and concurrent runs; storage protocol~~ (done in 0.1)
 2. ~~Policy-as-code, human approval, loop detection, token budgets, audit log~~ (done in 0.1)
 3. ~~Provider adapters (Anthropic, OpenAI-compatible) and provider capabilities~~ (done); a cross-provider eval report is still open
-4. Typed run events (models and parsing done; runtime emission in progress), `mypy --strict`
+4. ~~Typed run events~~ (done); `mypy --strict`
 5. ~~Durable approvals that survive a restart~~ (done); approval endpoints in a server entrypoint
 6. MCP client / server adapters
 7. OpenTelemetry traces and metrics
