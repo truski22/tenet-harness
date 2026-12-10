@@ -122,7 +122,7 @@ Done and still open, in order:
 1. ~~Split `Runtime._run`; per-run cancellation and concurrent runs; storage protocol~~ (done in 0.1)
 2. ~~Policy-as-code, human approval, loop detection, token budgets, audit log~~ (done in 0.1)
 3. ~~Provider adapters (Anthropic, OpenAI-compatible) and provider capabilities~~ (done); a cross-provider eval report is still open
-4. ~~Typed run events~~ (done); `mypy --strict`
+4. ~~Typed run events~~ (done); `mypy --strict` (contracts done, runtime / providers / storage open)
 5. ~~Durable approvals that survive a restart~~ (done); approval endpoints in a server entrypoint
 6. MCP client / server adapters
 7. OpenTelemetry traces and metrics
