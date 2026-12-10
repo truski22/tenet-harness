@@ -3,7 +3,7 @@
 import re
 from typing import Any, Callable
 
-Redactor = Callable[[dict], dict]
+Redactor = Callable[[dict[str, Any]], dict[str, Any]]
 
 SECRET_KEY = re.compile(
     r"(token|secret|password|passwd|authorization|api[_-]?key|credential|private[_-]?key)", re.IGNORECASE

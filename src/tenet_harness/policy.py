@@ -52,7 +52,7 @@ class PolicyDecision:
 _MISSING = object()
 
 
-def _lookup(args: dict, path: str) -> Any:
+def _lookup(args: dict[str, Any], path: str) -> Any:
     value: Any = args
     for part in path.split("."):
         if not isinstance(value, dict) or part not in value:
@@ -83,7 +83,7 @@ class Condition(BaseModel):
                 raise ValueError(f"Invalid regular expression: {exc}") from exc
         return self
 
-    def holds(self, args: dict) -> bool:
+    def holds(self, args: dict[str, Any]) -> bool:
         have = _lookup(args, self.arg)
         if have is _MISSING:
             return False
@@ -111,7 +111,7 @@ class Rule(BaseModel):
     decision: Decision
     reason: str = ""
 
-    def applies(self, tool: Tool, toolset: Toolset | None, args: dict) -> bool:
+    def applies(self, tool: Tool, toolset: Toolset | None, args: dict[str, Any]) -> bool:
         if not any(fnmatchcase(tool.name, pattern) for pattern in self.tools):
             return False
         if not any(fnmatchcase(toolset.id if toolset else "", pattern) for pattern in self.toolsets):
@@ -140,7 +140,7 @@ class Policy(BaseModel):
             raise ValueError(f"Duplicate rule ids: {', '.join(duplicates)}")
         return rules
 
-    def evaluate(self, tool: Tool, toolset: Toolset | None, args: dict) -> PolicyDecision:
+    def evaluate(self, tool: Tool, toolset: Toolset | None, args: dict[str, Any]) -> PolicyDecision:
         for rule in self.rules:
             if rule.applies(tool, toolset, args):
                 return PolicyDecision(rule.decision, rule.id, rule.reason or f"Matched rule {rule.id}.")
@@ -153,7 +153,7 @@ class Policy(BaseModel):
         return PolicyDecision(self.default, None, "No rule matched; policy default applies.")
 
     @classmethod
-    def from_dict(cls, data: dict) -> Policy:
+    def from_dict(cls, data: dict[str, Any]) -> Policy:
         try:
             return cls.model_validate(data)
         except ValidationError as exc:

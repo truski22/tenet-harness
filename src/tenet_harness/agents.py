@@ -1,7 +1,8 @@
 """Agent definition and the registry that validates it."""
 
 from dataclasses import dataclass
-from typing import Callable
+import builtins
+from typing import Any, Callable
 
 from langchain_core.messages import SystemMessage
 
@@ -17,7 +18,7 @@ class AgentDefinition:
     description: str
     toolsets: tuple[Toolset, ...]
     context: Callable[[RunContext], SystemMessage]
-    memorize: Callable[[dict], list[dict]] | None = None
+    memorize: Callable[[dict[str, Any]], list[dict[str, Any]]] | None = None
     preflight: Callable[[RunContext], str | None] | None = None
     finalize: Callable[[RunContext, str], str] | None = None
     router: Router | None = None
@@ -31,10 +32,10 @@ META_TOOL = "use_toolset"
 
 
 class Registry:
-    def __init__(self):
+    def __init__(self) -> None:
         self.agents: dict[str, AgentDefinition] = {}
 
-    def register(self, agent: AgentDefinition):
+    def register(self, agent: AgentDefinition) -> None:
         if agent.id in self.agents:
             raise ValueError(f"Duplicate agent: {agent.id}")
         if len({toolset.id for toolset in agent.toolsets}) != len(agent.toolsets):
@@ -48,7 +49,7 @@ class Registry:
     def get(self, agent_id: str) -> AgentDefinition:
         return self.agents[agent_id]
 
-    def list(self):
+    def list(self) -> builtins.list[dict[str, Any]]:
         return [
             {
                 "id": a.id,
