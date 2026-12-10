@@ -64,7 +64,7 @@ class RunContext:
     tool_call_id: str = ""
     successful_tools: set[str] = field(default_factory=set)
 
-    def check(self):
+    def check(self) -> None:
         if self.cancel.is_set():
             raise Cancelled("Run cancelled")
         if monotonic() >= self.deadline:
