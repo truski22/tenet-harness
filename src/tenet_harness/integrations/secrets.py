@@ -36,7 +36,7 @@ class KeyringSecrets:
 class MemorySecrets:
     """Process-local store for tests and schema export."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.values: dict[str, str] = {}
 
     def get(self, key: str) -> str | None:

@@ -4,7 +4,7 @@ import json
 from dataclasses import dataclass
 from typing import Any
 
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.messages.utils import count_tokens_approximately
 
 from ..agents import META_TOOL, AgentDefinition
@@ -12,7 +12,7 @@ from ..providers import Provider, capabilities_of
 from ..tools import Tool, ToolResult, Toolset
 
 
-def meta_schema(inactive: list[Toolset]) -> dict:
+def meta_schema(inactive: list[Toolset]) -> dict[str, Any]:
     return {
         "name": META_TOOL,
         "description": "Enable an extra toolset when the current tools cannot answer. Available: "
@@ -27,7 +27,7 @@ def meta_schema(inactive: list[Toolset]) -> dict:
 
 
 def select_toolsets(
-    agent: AgentDefinition, toolsets: dict[str, Toolset], text: str, messages: list
+    agent: AgentDefinition, toolsets: dict[str, Toolset], text: str, messages: list[BaseMessage]
 ) -> list[str]:
     """Always-on toolsets, then those used in the last two turns (follow-ups), then routed ones."""
     selected = [key for key, ts in toolsets.items() if ts.always_on]
@@ -118,7 +118,7 @@ class ToolsetBinder:
                 raise ValueError("Agent context exceeds model context budget.")
             active.remove(optional[-1])
 
-    def activate(self, args) -> ToolResult:
+    def activate(self, args: object) -> ToolResult:
         """Handler of the meta-tool: enable one more toolset for the rest of the run."""
         key = args.get("toolset") if isinstance(args, dict) else None
         if key not in self.toolsets:

@@ -1,5 +1,6 @@
 """Executing the tool calls the model requested, within budgets and output limits."""
 
+from typing import Any
 import json
 import logging
 
@@ -47,7 +48,7 @@ def not_approved(status: str) -> str:
     )
 
 
-def execute_tool(context: RunContext, tool: Tool, raw_args) -> ToolResult:
+def execute_tool(context: RunContext, tool: Tool, raw_args: object) -> ToolResult:
     """Validate arguments and run one tool; expected failures become results, never exceptions."""
     try:
         parsed = tool.schema.model_validate(raw_args)
@@ -88,7 +89,7 @@ class ToolExecutor:
         self.owner = {t.name: ts for ts in toolsets.values() for t in ts.tools}
         self.used = 0
 
-    def run(self, tool_calls: list[dict]) -> list[ToolMessage]:
+    def run(self, tool_calls: list[dict[str, Any]]) -> list[ToolMessage]:
         context, emit = self.context, self.context.emit
         results: list[ToolMessage] = []
         for call in tool_calls:
@@ -114,7 +115,7 @@ class ToolExecutor:
             results.append(message)
         return results
 
-    def _message(self, call: dict, source: Toolset | None, result: ToolResult) -> ToolMessage:
+    def _message(self, call: dict[str, Any], source: Toolset | None, result: ToolResult) -> ToolMessage:
         """Bound the result, announce it and turn it into the tool message the model will read."""
         context = self.context
         if source:
@@ -134,7 +135,7 @@ class ToolExecutor:
             status="success" if result.status == "success" else "error",
         )
 
-    def resume(self, calls: list[dict], approval: dict) -> list[ToolMessage]:
+    def resume(self, calls: list[dict[str, Any]], approval: dict[str, Any]) -> list[ToolMessage]:
         """Answer the tool calls a suspended run left open, after its approval request was decided.
 
         Only the approved call runs, and only if it is the exact call the approval was recorded for.
@@ -174,7 +175,9 @@ class ToolExecutor:
             results.append(self._message(call, source, result))
         return results
 
-    def _call(self, tool: Tool, toolset: Toolset | None, raw_args) -> tuple[ToolResult, dict | None]:
+    def _call(
+        self, tool: Tool, toolset: Toolset | None, raw_args: object
+    ) -> tuple[ToolResult, dict[str, Any] | None]:
         """Validate, apply loop guard and policy (with approval if required), then execute.
 
         Returns the result and, if the call counts as executed, its arguments (for loop accounting).

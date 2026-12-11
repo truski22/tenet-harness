@@ -2,7 +2,7 @@
 
 import logging
 from threading import Event, Thread
-from typing import Callable
+from typing import Any, Callable
 
 from ..agents import Registry
 from ..errors import Cancelled
@@ -57,7 +57,7 @@ class MemoryWorker:
             except Cancelled:
                 return
 
-    def _process(self, job: dict) -> None:
+    def _process(self, job: dict[str, Any]) -> None:
         try:
             agent = self.registry.get(job["agent_id"])
             if agent.memorize is None:

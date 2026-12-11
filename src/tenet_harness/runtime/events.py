@@ -1,6 +1,7 @@
 """Emission for one run, with token coalescing. The event models live in :mod:`tenet_harness.events`."""
 
 from time import monotonic
+from typing import Any
 
 from ..events import *  # noqa: F403  # re-exported for code written against 0.1 (tenet_harness.runtime.events)
 from ..events import __all__ as _model_names
@@ -17,7 +18,7 @@ class EventEmitter:
         self._pending = ""
         self._last_token = monotonic()
 
-    def __call__(self, kind: str, **kwargs) -> None:
+    def __call__(self, kind: str, **kwargs: Any) -> None:
         if kind == "token":
             self._pending += kwargs["text"]
             if len(self._pending) < 64 and monotonic() - self._last_token < 0.05:

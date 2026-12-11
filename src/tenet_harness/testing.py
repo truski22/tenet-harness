@@ -1,9 +1,10 @@
 """Deterministic fakes for testing agents without a real model or database. Part of the public API."""
 
+from collections.abc import Sequence
 from threading import Lock
 from typing import Any
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage
 
 from .events import build_event, event_payload
 from .providers.base import Capabilities
@@ -11,27 +12,32 @@ from .storage.sqlite import timestamp
 
 
 class FakeModel:
-    def __init__(self, responses=None):
-        self.responses = responses or [AIMessage(content="Local reply.")]
-        self.calls = []
+    """Scripted chat model: returns ``responses`` in order, then keeps repeating the last one."""
 
-    def bind_tools(self, tools):
+    def __init__(self, responses: list[AIMessage] | None = None) -> None:
+        self.responses = responses or [AIMessage(content="Local reply.")]
+        self.calls: list[list[BaseMessage]] = []
+        self.tools: Sequence[Any] = ()
+
+    def bind_tools(self, tools: Sequence[Any]) -> "FakeModel":
         self.tools = tools
         return self
 
-    def invoke(self, messages):
+    def invoke(self, messages: list[BaseMessage]) -> AIMessage:
         self.calls.append(messages)
         return self.responses.pop(0) if len(self.responses) > 1 else self.responses[0]
 
 
 class FakeProvider:
-    def __init__(self, responses=None, capabilities: Capabilities | None = None):
+    def __init__(
+        self, responses: list[AIMessage] | None = None, capabilities: Capabilities | None = None
+    ) -> None:
         self.model_instance = FakeModel(responses)
         self.model = "fake"
         if capabilities is not None:
             self.capabilities = capabilities
 
-    def chat(self, structured=False):
+    def chat(self, structured: bool = False) -> FakeModel:
         return FakeModel([AIMessage(content='{"facts": []}')]) if structured else self.model_instance
 
 
@@ -43,14 +49,14 @@ class InMemoryStore:
 
     def __init__(self) -> None:
         self._lock = Lock()
-        self._conversations: dict[str, dict] = {}
-        self._runs: dict[str, dict] = {}
-        self._events: dict[str, list[dict]] = {}
-        self._memory: dict[str, dict] = {}
-        self._approvals: dict[str, dict] = {}
-        self._audit: list[dict] = []
+        self._conversations: dict[str, dict[str, Any]] = {}
+        self._runs: dict[str, dict[str, Any]] = {}
+        self._events: dict[str, list[dict[str, Any]]] = {}
+        self._memory: dict[str, dict[str, Any]] = {}
+        self._approvals: dict[str, dict[str, Any]] = {}
+        self._audit: list[dict[str, Any]] = []
 
-    def conversations(self) -> list[dict]:
+    def conversations(self) -> list[dict[str, Any]]:
         with self._lock:
             rows = sorted(self._conversations.values(), key=lambda c: c["updated_at"], reverse=True)
             return [
@@ -63,7 +69,7 @@ class InMemoryStore:
                 for c in rows
             ]
 
-    def conversation(self, thread_id: str) -> dict | None:
+    def conversation(self, thread_id: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._conversations.get(thread_id)
             return dict(row) if row else None
@@ -94,7 +100,7 @@ class InMemoryStore:
                     approval.update(status="cancelled", decided_at=timestamp(), decided_by="system")
             self._conversations.pop(thread_id, None)
 
-    def run(self, run_id: str) -> dict | None:
+    def run(self, run_id: str) -> dict[str, Any] | None:
         with self._lock:
             row = self._runs.get(run_id)
             return dict(row) if row else None
@@ -128,7 +134,7 @@ class InMemoryStore:
                 input_tokens=input_tokens, output_tokens=output_tokens, model_calls=calls
             )
 
-    def usage_since(self, since: str) -> dict:
+    def usage_since(self, since: str) -> dict[str, Any]:
         with self._lock:
             runs = [r for r in self._runs.values() if r["started_at"] >= since]
             return {
@@ -145,11 +151,11 @@ class InMemoryStore:
         thread_id: str,
         tool: str,
         effect: str,
-        args: dict,
+        args: dict[str, Any],
         rule_id: str | None,
         reason: str,
         tool_call_id: str = "",
-    ) -> dict:
+    ) -> dict[str, Any]:
         with self._lock:
             record = {
                 "id": approval_id,
@@ -170,7 +176,9 @@ class InMemoryStore:
             self._approvals[approval_id] = record
             return dict(record)
 
-    def decide_approval(self, approval_id: str, status: str, actor: str, note: str = "") -> dict | None:
+    def decide_approval(
+        self, approval_id: str, status: str, actor: str, note: str = ""
+    ) -> dict[str, Any] | None:
         with self._lock:
             record = self._approvals.get(approval_id)
             if record is None or record["status"] != "pending":
@@ -178,12 +186,12 @@ class InMemoryStore:
             record.update(status=status, decided_at=timestamp(), decided_by=actor, note=note)
             return dict(record)
 
-    def approval(self, approval_id: str) -> dict | None:
+    def approval(self, approval_id: str) -> dict[str, Any] | None:
         with self._lock:
             record = self._approvals.get(approval_id)
             return dict(record) if record else None
 
-    def approvals(self, run_id: str | None = None, status: str | None = None) -> list[dict]:
+    def approvals(self, run_id: str | None = None, status: str | None = None) -> list[dict[str, Any]]:
         with self._lock:
             return [
                 dict(a)
@@ -192,7 +200,12 @@ class InMemoryStore:
             ]
 
     def audit(
-        self, run_id: str, thread_id: str, kind: str, tool: str | None = None, data: dict | None = None
+        self,
+        run_id: str,
+        thread_id: str,
+        kind: str,
+        tool: str | None = None,
+        data: dict[str, Any] | None = None,
     ) -> None:
         with self._lock:
             self._audit.append(
@@ -207,7 +220,7 @@ class InMemoryStore:
                 }
             )
 
-    def audit_entries(self, run_id: str | None = None, limit: int = 500) -> list[dict]:
+    def audit_entries(self, run_id: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
         with self._lock:
             return [dict(e) for e in self._audit if run_id is None or e["run_id"] == run_id][:limit]
 
@@ -215,14 +228,14 @@ class InMemoryStore:
         with self._lock:
             self._runs[run_id].update(status=status, reply=reply, error=error, finished_at=timestamp())
 
-    def event(self, run_id: str, thread_id: str, kind: str, **data: Any) -> dict:
+    def event(self, run_id: str, thread_id: str, kind: str, **data: Any) -> dict[str, Any]:
         with self._lock:
             events = self._events.setdefault(run_id, [])
             event = event_payload(build_event(len(events) + 1, run_id, thread_id, kind, data))
             events.append(event)
             return event
 
-    def events(self, run_id: str, after: int = 0) -> list[dict]:
+    def events(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
         with self._lock:
             return [e for e in self._events.get(run_id, []) if e["sequence"] > after][:200]
 
@@ -239,7 +252,7 @@ class InMemoryStore:
                 "status": "pending",
             }
 
-    def next_memory(self) -> dict | None:
+    def next_memory(self) -> dict[str, Any] | None:
         with self._lock:
             for job in self._memory.values():
                 if job["status"] == "pending":

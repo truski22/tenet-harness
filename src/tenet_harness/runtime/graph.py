@@ -1,8 +1,12 @@
 """The agent loop as a LangGraph graph: model node, tools node, and the edge between them."""
 
+from typing import Any
+
 from langchain_core.messages import AIMessage
 from langchain_core.messages.utils import count_tokens_approximately, trim_messages
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 
 from ..agents import AgentDefinition
 from ..runs import RunContext
@@ -27,7 +31,7 @@ class ModelNode:
         self.context, self.binder, self.agent = context, binder, agent
         self.gate, self.policy_reply, self.meter = gate, policy_reply, meter
 
-    def __call__(self, state: MessagesState):
+    def __call__(self, state: MessagesState) -> dict[str, list[AIMessage]]:
         context = self.context
         context.check()
         if self.policy_reply:
@@ -58,7 +62,13 @@ class ModelNode:
         return {"messages": [result]}
 
 
-def build_graph(model_node: ModelNode, tools: ToolExecutor, checkpointer):
+AgentGraph = CompiledStateGraph[MessagesState, None, MessagesState, MessagesState]
+"""The compiled agent loop: state, input and output are the message list."""
+
+
+def build_graph(
+    model_node: ModelNode, tools: ToolExecutor, checkpointer: BaseCheckpointSaver[Any] | None
+) -> AgentGraph:
     graph = StateGraph(MessagesState)
     graph.add_node("agent", model_node)
     graph.add_node("tools", lambda state: {"messages": tools.run(state["messages"][-1].tool_calls)})
