@@ -1,20 +1,13 @@
-"""Guards on the typing configuration: strict modules may be added, never silently dropped."""
+"""Guards on the typing configuration: the package is type-checked strictly, with no way back."""
 
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-CONTRACTS = {
-    "tenet_harness.agents",
-    "tenet_harness.errors",
-    "tenet_harness.events",
-    "tenet_harness.messages",
-    "tenet_harness.policy",
-    "tenet_harness.redaction",
-    "tenet_harness.runs",
-    "tenet_harness.tools",
-}
+
+# Flags that `strict = true` turns on; an override setting any of them to false would quietly relax the gate.
 STRICT_FLAGS = {
+    "check_untyped_defs",
     "disallow_any_generics",
     "disallow_incomplete_defs",
     "disallow_subclassing_any",
@@ -24,7 +17,10 @@ STRICT_FLAGS = {
     "extra_checks",
     "no_implicit_reexport",
     "strict_equality",
+    "warn_redundant_casts",
     "warn_return_any",
+    "warn_unused_configs",
+    "warn_unused_ignores",
 }
 
 
@@ -32,30 +28,17 @@ def _mypy() -> dict:
     return tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["mypy"]
 
 
-def _strict_override() -> dict:
-    overrides = [o for o in _mypy().get("overrides", []) if o.get("disallow_untyped_defs")]
-    assert len(overrides) == 1, "expected exactly one strict override block"
-    return overrides[0]
+def test_package_is_type_checked_strictly():
+    config = _mypy()
+    assert config.get("strict") is True
+    assert not any(config.get(flag) is False for flag in STRICT_FLAGS)
 
 
-def test_contract_modules_are_type_checked_strictly():
-    if _mypy().get("strict"):
-        return  # the whole package is strict
-    assert CONTRACTS <= set(_strict_override()["module"])
-
-
-def test_strict_override_enables_every_strict_flag():
-    if _mypy().get("strict"):
-        return
-    override = _strict_override()
-    assert {flag for flag in STRICT_FLAGS if override.get(flag) is True} == STRICT_FLAGS
-
-
-def test_strict_modules_exist():
-    if _mypy().get("strict"):
-        return
-    for module in _strict_override()["module"]:
-        relative = Path("src", *module.split("."))
-        assert (ROOT / relative.with_suffix(".py")).exists() or (ROOT / relative / "__init__.py").exists(), (
-            module
-        )
+def test_no_override_relaxes_the_package():
+    for override in _mypy().get("overrides", []):
+        modules = override["module"] if isinstance(override["module"], list) else [override["module"]]
+        if not any(module.startswith("tenet_harness") for module in modules):
+            continue  # third-party stubs may be configured freely
+        assert not override.get("ignore_errors"), modules
+        relaxed = {flag for flag in STRICT_FLAGS if override.get(flag) is False}
+        assert not relaxed, (modules, relaxed)
