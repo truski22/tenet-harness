@@ -1,9 +1,8 @@
 """Ask a model that has no JSON mode for JSON, and clean what comes back."""
 
 import re
-from typing import Any
-
-from langchain_core.messages import AIMessage, SystemMessage
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 
 INSTRUCTION = "Respond with a single valid JSON object and nothing else: no prose, no code fences."
 _FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
@@ -20,10 +19,10 @@ class JsonOnly:
     It only exposes ``invoke``, which is all the structured calls (memory extraction and similar) need.
     """
 
-    def __init__(self, model: Any):
+    def __init__(self, model: BaseChatModel):
         self.model = model
 
-    def invoke(self, messages: list) -> AIMessage:
+    def invoke(self, messages: list[BaseMessage], /) -> AIMessage:
         prompt = [*messages, SystemMessage(content=INSTRUCTION)]
         reply = self.model.invoke(prompt)
         if isinstance(reply.content, str):

@@ -1,6 +1,8 @@
 """Anthropic adapter. Needs the ``anthropic`` extra: ``pip install tenet-harness[anthropic]``."""
 
-from .base import Capabilities
+from typing import Any, Literal, overload
+from langchain_core.language_models import BaseChatModel
+from .base import Capabilities, StructuredModel
 from .json_only import JsonOnly
 
 
@@ -43,10 +45,16 @@ class AnthropicProvider:
             context_window=context_window,
         )
 
-    def chat(self, structured: bool = False):
+    @overload
+    def chat(self, structured: Literal[False] = False) -> BaseChatModel: ...
+    @overload
+    def chat(self, structured: Literal[True]) -> StructuredModel: ...
+    @overload
+    def chat(self, structured: bool) -> BaseChatModel | StructuredModel: ...
+    def chat(self, structured: bool = False) -> BaseChatModel | StructuredModel:
         from langchain_anthropic import ChatAnthropic
 
-        options: dict = {}
+        options: dict[str, Any] = {}
         if self.base_url:
             options["base_url"] = self.base_url
         if self.api_key:

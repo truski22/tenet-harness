@@ -1,5 +1,6 @@
 """Ollama adapter (local inference and embeddings)."""
 
+from langchain_core.language_models import BaseChatModel
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 
 from .base import Capabilities
@@ -31,7 +32,7 @@ class OllamaProvider:
             context_window=self.context_window,
         )
 
-    def chat(self, structured: bool = False):
+    def chat(self, structured: bool = False) -> BaseChatModel:
         return ChatOllama(
             model=self.model,
             base_url=self.url,
