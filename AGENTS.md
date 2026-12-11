@@ -22,7 +22,7 @@ history readable.
 | Lockfile is current | `uv lock --check` |
 | Lint | `uv run ruff check src tests examples scripts` |
 | Formatting | `uv run ruff format --check src tests examples scripts` |
-| Types (strict for the modules listed in `pyproject.toml`) | `uv run mypy src` |
+| Types (`mypy --strict` on the whole package) | `uv run mypy src` |
 | Tests on 3.11 / 3.12 / 3.13, coverage >= 90 % | `uv run pytest -q --cov=tenet_harness` |
 | Core imports without optional extras | `uv sync --no-dev` then `import tenet_harness` |
 | Wheel builds and installs | `uv build` |
@@ -35,8 +35,9 @@ history readable.
   the core package must import with only the base dependencies.
 - Tests are deterministic and offline. Use `tenet_harness.testing.FakeProvider`, never a real model or network.
 - Keep public names exported from `tenet_harness/__init__.py` and documented in README when they change.
-- Typing: modules listed in the strict `[[tool.mypy.overrides]]` block of `pyproject.toml` must stay clean under
-  every `--strict` flag. New modules are added to that list; modules are never removed from it.
+- Typing: the whole package is checked with `mypy --strict` (`strict = true`, plus `warn_unreachable`). Never add a
+  `[[tool.mypy.overrides]]` block that relaxes a `tenet_harness` module; `tests/unit/test_typing_config.py` fails if
+  one appears. A `# type: ignore[code]` needs the error code and a comment saying why.
 - Never weaken a gate (lower coverage, skip a test, add `# type: ignore` without a reason) to get green.
 
 ## Roadmap work

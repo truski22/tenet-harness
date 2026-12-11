@@ -56,7 +56,9 @@ Keys fall back to `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`. Each adapter publishes
 (`tool_calling`, `streaming`, `json_mode`, `reports_usage`, `context_window`). The runtime uses the declared
 `context_window` unless you pass one to `Runtime`, and refuses to bind tools to a model that declares no tool
 calling. Embedding routing needs a provider with `embed()` (Ollama today); keyword routing works with any.
-A custom provider needs only `chat(structured=False)` and may expose a `capabilities` attribute.
+A custom provider needs only `chat(structured=False)` and may expose a `capabilities` attribute. `chat()` returns
+the tool-calling `BaseChatModel`; `chat(structured=True)` returns a `StructuredModel` (anything with
+`invoke(messages) -> AIMessage` whose reply is one JSON object), which adapters without a JSON mode satisfy with a wrapper.
 
 Toolset fields: `summary` (shown by `use_toolset`), `keywords` / `examples` (routing),
 `instructions` (appended to the prompt only when active), `max_result_chars` (results are truncated),
@@ -122,7 +124,7 @@ Done and still open, in order:
 1. ~~Split `Runtime._run`; per-run cancellation and concurrent runs; storage protocol~~ (done in 0.1)
 2. ~~Policy-as-code, human approval, loop detection, token budgets, audit log~~ (done in 0.1)
 3. ~~Provider adapters (Anthropic, OpenAI-compatible) and provider capabilities~~ (done); a cross-provider eval report is still open
-4. ~~Typed run events~~ (done); `mypy --strict` (contracts done, runtime / providers / storage open)
+4. ~~Typed run events, `mypy --strict`~~ (done)
 5. ~~Durable approvals that survive a restart~~ (done); approval endpoints in a server entrypoint
 6. MCP client / server adapters
 7. OpenTelemetry traces and metrics
