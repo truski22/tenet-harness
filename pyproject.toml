@@ -53,34 +53,9 @@ exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]
 [tool.mypy]
 python_version = "3.11"
 plugins = ["pydantic.mypy"]
+strict = true
 warn_unused_ignores = true
-warn_redundant_casts = true
-warn_unused_configs = true
-check_untyped_defs = true
-
-# Strict typing, module by module. Every module listed here must stay clean under the flags `--strict` enables
-# per module; add modules as they are converted until the whole package is listed (then switch to strict = true).
-[[tool.mypy.overrides]]
-module = [
-  "tenet_harness.agents",
-  "tenet_harness.errors",
-  "tenet_harness.events",
-  "tenet_harness.messages",
-  "tenet_harness.policy",
-  "tenet_harness.redaction",
-  "tenet_harness.runs",
-  "tenet_harness.tools",
-]
-disallow_any_generics = true
-disallow_incomplete_defs = true
-disallow_subclassing_any = true
-disallow_untyped_calls = true
-disallow_untyped_decorators = true
-disallow_untyped_defs = true
-extra_checks = true
-no_implicit_reexport = true
-strict_equality = true
-warn_return_any = true
+warn_unreachable = true
 
 [tool.ruff]
 target-version = "py311"
