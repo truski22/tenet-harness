@@ -1,15 +1,17 @@
 """Reading conversation state back from LangGraph checkpoints."""
 
-from langchain_core.messages import AIMessage, HumanMessage
+from typing import Any
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langchain_core.runnables import RunnableConfig
 
 
-def thread_messages(checkpointer, config: RunnableConfig) -> list:
+def thread_messages(checkpointer: BaseCheckpointSaver[Any], config: RunnableConfig) -> list[BaseMessage]:
     checkpoint = checkpointer.get(config)
     return checkpoint.get("channel_values", {}).get("messages", []) if checkpoint else []
 
 
-def visible_history(messages: list) -> list[dict]:
+def visible_history(messages: list[BaseMessage]) -> list[dict[str, Any]]:
     """User messages and final assistant answers; tool traffic is not part of the visible history."""
     return [
         {"id": m.id, "role": "user" if isinstance(m, HumanMessage) else "assistant", "content": m.content}
@@ -18,5 +20,5 @@ def visible_history(messages: list) -> list[dict]:
     ]
 
 
-def last_assistant_reply(messages: list) -> str:
+def last_assistant_reply(messages: list[BaseMessage]) -> str:
     return next((m["content"] for m in reversed(visible_history(messages)) if m["role"] == "assistant"), "")

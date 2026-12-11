@@ -1,8 +1,10 @@
 """SQLite run store."""
 
+from typing import Any
 import json
 import re
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -95,7 +97,7 @@ class Store:
             db.execute("UPDATE memory_jobs SET status='pending' WHERE status='running'")
 
     @contextmanager
-    def connect(self):
+    def connect(self) -> Iterator[sqlite3.Connection]:
         db = sqlite3.connect(self.path, timeout=30)
         db.row_factory = sqlite3.Row
         try:
@@ -104,7 +106,7 @@ class Store:
         finally:
             db.close()
 
-    def conversations(self):
+    def conversations(self) -> list[dict[str, Any]]:
         with self.connect() as db:
             return [
                 dict(row)
@@ -113,12 +115,12 @@ class Store:
                 )
             ]
 
-    def conversation(self, thread_id: str):
+    def conversation(self, thread_id: str) -> dict[str, Any] | None:
         with self.connect() as db:
             row = db.execute("SELECT * FROM conversations WHERE thread_id=?", (thread_id,)).fetchone()
             return dict(row) if row else None
 
-    def touch(self, thread_id: str, agent_id: str, text: str):
+    def touch(self, thread_id: str, agent_id: str, text: str) -> None:
         with self.connect() as db:
             db.execute(
                 "INSERT INTO conversations (thread_id,title,created_at,updated_at,agent_id) VALUES (?,?,?,?,?) "
@@ -132,30 +134,30 @@ class Store:
                 ),
             )
 
-    def run(self, run_id: str):
+    def run(self, run_id: str) -> dict[str, Any] | None:
         with self.connect() as db:
             row = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
             return dict(row) if row else None
 
-    def new_run(self, run_id: str, agent_id: str, thread_id: str, text: str):
+    def new_run(self, run_id: str, agent_id: str, thread_id: str, text: str) -> None:
         with self.connect() as db:
             db.execute(
                 "INSERT INTO runs (id,thread_id,agent_id,user_text,status,started_at) VALUES (?,?,?,?,?,?)",
                 (run_id, thread_id, agent_id, text, "accepted", timestamp()),
             )
 
-    def set_status(self, run_id: str, status: str):
+    def set_status(self, run_id: str, status: str) -> None:
         with self.connect() as db:
             db.execute("UPDATE runs SET status=? WHERE id=?", (status, run_id))
 
-    def record_usage(self, run_id: str, input_tokens: int, output_tokens: int, calls: int):
+    def record_usage(self, run_id: str, input_tokens: int, output_tokens: int, calls: int) -> None:
         with self.connect() as db:
             db.execute(
                 "UPDATE runs SET input_tokens=?,output_tokens=?,model_calls=? WHERE id=?",
                 (input_tokens, output_tokens, calls, run_id),
             )
 
-    def usage_since(self, since: str) -> dict:
+    def usage_since(self, since: str) -> dict[str, Any]:
         """Token totals over runs started at or after ``since`` (ISO-8601 UTC)."""
         with self.connect() as db:
             row = db.execute(
@@ -172,11 +174,11 @@ class Store:
         thread_id: str,
         tool: str,
         effect: str,
-        args: dict,
+        args: dict[str, Any],
         rule_id: str | None,
         reason: str,
         tool_call_id: str = "",
-    ) -> dict:
+    ) -> dict[str, Any]:
         with self.connect() as db:
             db.execute(
                 "INSERT INTO approvals (id,run_id,thread_id,tool,effect,args,rule_id,reason,status,"
@@ -199,7 +201,9 @@ class Store:
         assert record is not None
         return record
 
-    def decide_approval(self, approval_id: str, status: str, actor: str, note: str = "") -> dict | None:
+    def decide_approval(
+        self, approval_id: str, status: str, actor: str, note: str = ""
+    ) -> dict[str, Any] | None:
         """Resolve a pending approval exactly once. Returns None if it was not pending."""
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -210,12 +214,12 @@ class Store:
             ).rowcount
         return self.approval(approval_id) if changed else None
 
-    def approval(self, approval_id: str) -> dict | None:
+    def approval(self, approval_id: str) -> dict[str, Any] | None:
         with self.connect() as db:
             row = db.execute("SELECT * FROM approvals WHERE id=?", (approval_id,)).fetchone()
         return self._approval(row) if row else None
 
-    def approvals(self, run_id: str | None = None, status: str | None = None) -> list[dict]:
+    def approvals(self, run_id: str | None = None, status: str | None = None) -> list[dict[str, Any]]:
         query = "SELECT * FROM approvals WHERE 1=1"
         params: list[str] = []
         if run_id:
@@ -226,21 +230,26 @@ class Store:
             return [self._approval(r) for r in db.execute(query + " ORDER BY requested_at", params)]
 
     @staticmethod
-    def _approval(row) -> dict:
+    def _approval(row: sqlite3.Row) -> dict[str, Any]:
         record = dict(row)
         record["args"] = json.loads(record["args"])
         return record
 
     def audit(
-        self, run_id: str, thread_id: str, kind: str, tool: str | None = None, data: dict | None = None
-    ):
+        self,
+        run_id: str,
+        thread_id: str,
+        kind: str,
+        tool: str | None = None,
+        data: dict[str, Any] | None = None,
+    ) -> None:
         with self.connect() as db:
             db.execute(
                 "INSERT INTO audit_log (ts,run_id,thread_id,kind,tool,data) VALUES (?,?,?,?,?,?)",
                 (timestamp(), run_id, thread_id, kind, tool, json.dumps(data or {}, ensure_ascii=False)),
             )
 
-    def audit_entries(self, run_id: str | None = None, limit: int = 500) -> list[dict]:
+    def audit_entries(self, run_id: str | None = None, limit: int = 500) -> list[dict[str, Any]]:
         query = "SELECT * FROM audit_log"
         params: list[str] = []
         if run_id:
@@ -249,7 +258,7 @@ class Store:
             rows = db.execute(query + " ORDER BY id LIMIT ?", [*params, limit]).fetchall()
         return [{**dict(r), "data": json.loads(r["data"])} for r in rows]
 
-    def delete_thread(self, thread_id: str):
+    def delete_thread(self, thread_id: str) -> None:
         """Remove a conversation and everything recorded for it (not the LangGraph checkpoints)."""
         with self.connect() as db:
             db.execute(
@@ -264,14 +273,14 @@ class Store:
             db.execute("DELETE FROM runs WHERE thread_id=?", (thread_id,))
             db.execute("DELETE FROM conversations WHERE thread_id=?", (thread_id,))
 
-    def finish(self, run_id: str, status: str, reply: str | None = None, error: str | None = None):
+    def finish(self, run_id: str, status: str, reply: str | None = None, error: str | None = None) -> None:
         with self.connect() as db:
             db.execute(
                 "UPDATE runs SET status=?,reply=?,error=?,finished_at=? WHERE id=?",
                 (status, reply, error, timestamp(), run_id),
             )
 
-    def event(self, run_id: str, thread_id: str, kind: str, **data):
+    def event(self, run_id: str, thread_id: str, kind: str, **data: Any) -> dict[str, Any]:
         with self.connect() as db:
             # Immediate transaction serializes model/worker event writers.
             db.execute("BEGIN IMMEDIATE")
@@ -286,7 +295,7 @@ class Store:
             )
             return event
 
-    def events(self, run_id: str, after: int = 0):
+    def events(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
         with self.connect() as db:
             return [
                 json.loads(row[0])
@@ -296,7 +305,7 @@ class Store:
                 )
             ]
 
-    def queue_memory(self, run_id: str, agent_id: str, thread_id: str, text: str, previous: str):
+    def queue_memory(self, run_id: str, agent_id: str, thread_id: str, text: str, previous: str) -> None:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             count = db.execute(
@@ -309,7 +318,7 @@ class Store:
                 (run_id, agent_id, thread_id, text, previous, "pending"),
             )
 
-    def next_memory(self):
+    def next_memory(self) -> dict[str, Any] | None:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
@@ -319,19 +328,19 @@ class Store:
                 db.execute("UPDATE memory_jobs SET status='running' WHERE run_id=?", (row["run_id"],))
             return dict(row) if row else None
 
-    def memory_status(self, run_id: str):
+    def memory_status(self, run_id: str) -> str | None:
         with self.connect() as db:
             row = db.execute("SELECT status FROM memory_jobs WHERE run_id=?", (run_id,)).fetchone()
             return row[0] if row else None
 
-    def finish_memory(self, run_id: str, status: str):
+    def finish_memory(self, run_id: str, status: str) -> None:
         with self.connect() as db:
             db.execute("UPDATE memory_jobs SET status=? WHERE run_id=?", (status, run_id))
 
-    def get_settings(self) -> dict:
+    def get_settings(self) -> dict[str, Any]:
         with self.connect() as db:
             return {row[0]: row[1] for row in db.execute("SELECT key,value FROM settings")}
 
-    def save_settings(self, settings: dict[str, str]):
+    def save_settings(self, settings: dict[str, str]) -> None:
         with self.connect() as db:
             db.executemany("INSERT OR REPLACE INTO settings VALUES (?,?)", settings.items())

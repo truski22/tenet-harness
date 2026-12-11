@@ -1,5 +1,6 @@
 """Concurrency limit for model calls, shared by runs and background jobs."""
 
+from collections.abc import Iterator
 from contextlib import contextmanager
 from threading import Condition
 from typing import Callable
@@ -21,7 +22,7 @@ class ModelGate:
         self._draining = False
 
     @contextmanager
-    def slot(self, check: Callable[[], None] = lambda: None):
+    def slot(self, check: Callable[[], None] = lambda: None) -> Iterator[None]:
         with self._cond:
             while self._draining or self._in_use >= self.limit:
                 self._cond.wait(0.1)
@@ -35,7 +36,7 @@ class ModelGate:
                 self._cond.notify_all()
 
     @contextmanager
-    def drain(self):
+    def drain(self) -> Iterator[None]:
         with self._cond:
             while self._draining:
                 self._cond.wait(0.1)

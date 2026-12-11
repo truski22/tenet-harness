@@ -2,11 +2,13 @@
 
 import logging
 from threading import Event
-from typing import Any, Callable
+from typing import Any, Callable, cast
 from time import monotonic
 
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.graph import MessagesState
 
 from ..agents import AgentDefinition, Registry
 from ..errors import BudgetExceeded, Cancelled, LoopDetected, Suspended
@@ -19,7 +21,7 @@ from .budget import UsageMeter
 from .events import EventEmitter
 from .gate import ModelGate
 from .governance import Governance
-from .graph import ModelNode, build_graph
+from .graph import AgentGraph, ModelNode, build_graph
 from .history import last_assistant_reply, thread_messages
 from .tool_executor import OUTCOME_UNKNOWN, ToolExecutor
 
@@ -34,7 +36,7 @@ class RunExecutor:
         registry: Registry,
         provider: Provider,
         store: RunStore,
-        checkpointer,
+        checkpointer: BaseCheckpointSaver[Any],
         gate: ModelGate,
         messages: Messages,
         config_for: Callable[[str], RunnableConfig],
@@ -49,7 +51,7 @@ class RunExecutor:
         self.max_tools, self.run_timeout, self.context_window = max_tools, run_timeout, context_window
         self.governance, self.token_limit = governance, token_limit
 
-    def run(self, request: RunRequest, cancel: Event, resume: dict | None = None) -> None:
+    def run(self, request: RunRequest, cancel: Event, resume: dict[str, Any] | None = None) -> None:
         """Execute a run. With ``resume`` (a decided approval record) continue a suspended run instead."""
         run_id, thread_id = request.run_id, request.thread_id
         emit = EventEmitter(self.store, run_id, thread_id)
@@ -92,7 +94,11 @@ class RunExecutor:
             self.store.record_usage(run_id, meter.input_tokens, meter.output_tokens, meter.calls)
 
     def _execute(
-        self, request: RunRequest, context: RunContext, meter: UsageMeter, resume: dict | None = None
+        self,
+        request: RunRequest,
+        context: RunContext,
+        meter: UsageMeter,
+        resume: dict[str, Any] | None = None,
     ) -> tuple[str, str]:
         """Prepare the turn, run the agent graph; returns (final reply, previous assistant reply)."""
         agent = self.registry.get(request.agent_id)
@@ -129,7 +135,7 @@ class RunExecutor:
         ), previous
 
     @staticmethod
-    def _outstanding(graph, config: RunnableConfig) -> dict[Any, Any]:
+    def _outstanding(graph: AgentGraph, config: RunnableConfig) -> dict[Any, Any]:
         """Tool calls in the checkpoint that no tool message has answered, in call order."""
         outstanding: dict[Any, Any] = {}
         for message in graph.get_state(config).values.get("messages", []):
@@ -140,7 +146,7 @@ class RunExecutor:
         return outstanding
 
     @classmethod
-    def _repair_interrupted(cls, graph, config: RunnableConfig) -> None:
+    def _repair_interrupted(cls, graph: AgentGraph, config: RunnableConfig) -> None:
         """Close tool calls left open by a crashed run so the model never replays a side effect."""
         outstanding = cls._outstanding(graph, config)
         if outstanding:
@@ -157,7 +163,12 @@ class RunExecutor:
 
     @classmethod
     def _answer_open_calls(
-        cls, graph, config: RunnableConfig, executor: ToolExecutor, approval: dict, context: RunContext
+        cls,
+        graph: AgentGraph,
+        config: RunnableConfig,
+        executor: ToolExecutor,
+        approval: dict[str, Any],
+        context: RunContext,
     ) -> None:
         """Apply a decided approval to the suspended turn so the graph can continue from its checkpoint."""
         outstanding = cls._outstanding(graph, config)
@@ -174,9 +185,13 @@ class RunExecutor:
         )
 
     @staticmethod
-    def _stream(graph, config: RunnableConfig, payload: dict | None, context: RunContext) -> str:
+    def _stream(
+        graph: AgentGraph, config: RunnableConfig, payload: MessagesState | None, context: RunContext
+    ) -> str:
         current = None
-        for chunk, meta in graph.stream(payload, config, stream_mode="messages"):
+        for item in graph.stream(payload, config, stream_mode="messages"):
+            # stream_mode="messages" yields (message chunk, metadata) pairs; the stubs do not narrow on the mode.
+            chunk, meta = cast(tuple[BaseMessage, dict[str, Any]], item)
             context.check()
             if meta.get("langgraph_node") != "agent" or not isinstance(chunk, AIMessageChunk):
                 continue
@@ -196,7 +211,9 @@ class RunExecutor:
         context.check()
         return final.content.strip()
 
-    def _queue_memory(self, agent: AgentDefinition, request: RunRequest, previous: str, emit) -> None:
+    def _queue_memory(
+        self, agent: AgentDefinition, request: RunRequest, previous: str, emit: Callable[..., None]
+    ) -> None:
         try:
             self.store.queue_memory(request.run_id, agent.id, request.thread_id, request.text, previous)
             emit("memory_queued")

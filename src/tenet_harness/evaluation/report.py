@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Any
 from statistics import mean
 
 from .stats import percentile, wilson
 
 
-def summarize(cases: list[dict]) -> dict:
+def summarize(cases: list[dict[str, Any]]) -> dict[str, Any]:
     """``cases``: [{id, category, critical, runs: [score(...) dicts]}] -> metrics."""
     runs = [(case, run) for case in cases for run in case["runs"]]
     passed = sum(run["passed"] for _, run in runs)
@@ -61,7 +62,7 @@ def summarize(cases: list[dict]) -> dict:
     }
 
 
-def compare(current: dict, baseline: dict, tolerance: float = 0.05) -> dict:
+def compare(current: dict[str, Any], baseline: dict[str, Any], tolerance: float = 0.05) -> dict[str, Any]:
     """Case-level diff of two summaries (same dataset assumed; see ``same_dataset``)."""
     now = {c["id"]: c for c in current["summary"]["per_case"]}
     was = {c["id"]: c for c in baseline["summary"]["per_case"]}
@@ -95,10 +96,13 @@ def compare(current: dict, baseline: dict, tolerance: float = 0.05) -> dict:
     }
 
 
-def render_markdown(report: dict, comparison: dict | None = None) -> str:
+def render_markdown(report: dict[str, Any], comparison: dict[str, Any] | None = None) -> str:
     s, m = report["summary"], report["meta"]
     low, high = s["pass_at_1_ci95"]
-    pct = lambda v: "n/a" if v is None else f"{v:.1%}"  # noqa: E731
+
+    def pct(value: float | None) -> str:
+        return "n/a" if value is None else f"{value:.1%}"
+
     lines = [
         f"# Evaluation: {m['model']}",
         "",

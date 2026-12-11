@@ -104,7 +104,9 @@ class ApprovalBroker:
         )
         return status
 
-    def resolve(self, approval_id: str, approve: bool, actor: str = "human", note: str = "") -> dict:
+    def resolve(
+        self, approval_id: str, approve: bool, actor: str = "human", note: str = ""
+    ) -> dict[str, Any]:
         """Approve or reject a pending request. Exactly one caller can resolve it."""
         record = self.store.decide_approval(approval_id, APPROVED if approve else REJECTED, actor, note)
         if record is None:

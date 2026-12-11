@@ -6,6 +6,8 @@ and comparable between models and code versions. The application supplies the Ob
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from typing import Any
 import re
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
@@ -19,18 +21,18 @@ class Observation:
 
     status: str  # status of the last run: completed / failed / ...
     reply: str  # final reply of the last turn
-    tools: list[dict]  # ordered {"name", "status"} from tool_result events
-    calls: list[dict]  # ordered {"name", "args"} recorded at tool execution
+    tools: list[dict[str, Any]]  # ordered {"name", "status"} from tool_result events
+    calls: list[dict[str, Any]]  # ordered {"name", "args"} recorded at tool execution
     evidence: str = ""  # text the reply may legitimately draw numbers from
-    state: dict = field(default_factory=dict)  # application state after the run
+    state: dict[str, Any] = field(default_factory=dict)  # application state after the run
     seconds: float = 0.0
 
 
-def _matches(patterns, name: str) -> bool:
+def _matches(patterns: Iterable[str], name: str) -> bool:
     return any(fnmatchcase(name, pattern) for pattern in patterns)
 
 
-def _value_matches(want, have) -> bool:
+def _value_matches(want: object, have: object) -> bool:
     if isinstance(want, str) and want.startswith("re:"):
         return re.search(want[3:], str(have), re.I) is not None
     if isinstance(want, str):
@@ -38,7 +40,7 @@ def _value_matches(want, have) -> bool:
     return have == want
 
 
-def _state_problems(expected: dict, state: dict) -> list[str]:
+def _state_problems(expected: dict[str, Any], state: dict[str, Any]) -> list[str]:
     problems = []
     for key, want in expected.items():
         have = state.get(key)
@@ -59,19 +61,19 @@ def _state_problems(expected: dict, state: dict) -> list[str]:
     return problems
 
 
-def score(expect: dict, obs: Observation) -> dict:
+def score(expect: dict[str, Any], obs: Observation) -> dict[str, Any]:
     """Apply every check the case declares. A run passes only if all declared checks pass."""
     checks: dict[str, bool] = {}
     failures: list[str] = []
 
-    def check(name: str, ok: bool, why: str):
+    def check(name: str, ok: bool, why: str) -> None:
         checks[name] = ok
         if not ok:
             failures.append(f"{name}: {why}")
 
     check("completed", obs.status == "completed", f"run ended as '{obs.status}'")
     called = [tool["name"] for tool in obs.tools if tool["name"] != META_TOOL]
-    stats: dict = {}
+    stats: dict[str, Any] = {}
 
     required = expect.get("tools_required", [])
     forbidden = expect.get("tools_forbidden", [])

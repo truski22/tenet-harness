@@ -1,5 +1,6 @@
 """Token accounting and budgets."""
 
+from typing import Any
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
@@ -29,13 +30,13 @@ def start_of_day_utc() -> str:
 class UsageMeter:
     """Tokens consumed by one run. Uses provider-reported usage; estimates it when absent."""
 
-    def __init__(self, limit: int | None = None, prior: dict | None = None):
+    def __init__(self, limit: int | None = None, prior: dict[str, Any] | None = None):
         """``prior`` carries usage already recorded for a run that is being resumed."""
         prior = prior or {}
         self.limit = limit
-        self.input_tokens = prior.get("input_tokens", 0)
-        self.output_tokens = prior.get("output_tokens", 0)
-        self.calls = prior.get("model_calls", 0)
+        self.input_tokens = int(prior.get("input_tokens", 0))
+        self.output_tokens = int(prior.get("output_tokens", 0))
+        self.calls = int(prior.get("model_calls", 0))
         self.estimated_calls = 0
 
     @property
@@ -57,7 +58,7 @@ class UsageMeter:
         if self.limit is not None and self.total >= self.limit:
             raise BudgetExceeded(f"Run used {self.total} tokens (limit {self.limit}).")
 
-    def summary(self) -> dict:
+    def summary(self) -> dict[str, Any]:
         return {
             "input_tokens": self.input_tokens,
             "output_tokens": self.output_tokens,

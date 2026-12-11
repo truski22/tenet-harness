@@ -1,7 +1,9 @@
 """Runtime: accepts runs, tracks the active ones and exposes control operations."""
 
+from typing import Any
 import logging
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -76,7 +78,7 @@ class Runtime:
         recursion_limit: int = 45,
         max_concurrent_runs: int = 1,
         model_concurrency: int = 1,
-        checkpointer: BaseCheckpointSaver | None = None,
+        checkpointer: BaseCheckpointSaver[Any] | None = None,
         policy: Policy | None = None,
         approval_timeout: float = 600.0,
         loop_policy: LoopPolicy | None = LoopPolicy(),
@@ -129,7 +131,7 @@ class Runtime:
     def config(self, thread_id: str) -> RunnableConfig:
         return {"configurable": {"thread_id": thread_id}, "recursion_limit": self.recursion_limit}
 
-    def history(self, thread_id: str) -> list[dict]:
+    def history(self, thread_id: str) -> list[dict[str, Any]]:
         return visible_history(thread_messages(self.checkpointer, self.config(thread_id)))
 
     def adopt_thread(self, thread_id: str, agent_id: str, title: str) -> bool:
@@ -151,7 +153,7 @@ class Runtime:
         with self._lock:
             return tuple(self._runs)
 
-    def submit(self, request: RunRequest) -> dict:
+    def submit(self, request: RunRequest) -> dict[str, Any]:
         if not request.text.strip():
             raise RunRejected("EMPTY_MESSAGE", self.messages.empty_message)
         existing = self.store.run(request.run_id)
@@ -204,11 +206,13 @@ class Runtime:
 
     # --- governance ----------------------------------------------------------------------------
 
-    def pending_approvals(self) -> list[dict]:
+    def pending_approvals(self) -> list[dict[str, Any]]:
         """Approval requests waiting for a decision, oldest first."""
         return self.store.approvals(status="pending")
 
-    def resolve_approval(self, approval_id: str, approve: bool, actor: str = "human", note: str = "") -> dict:
+    def resolve_approval(
+        self, approval_id: str, approve: bool, actor: str = "human", note: str = ""
+    ) -> dict[str, Any]:
         """Approve or reject a pending request. A waiting run continues immediately; a run suspended by a
         restart is resumed from its checkpoint. Raises ``RunRejected`` if the request is unknown, already
         resolved or (after a restart) older than ``approval_ttl``."""
@@ -229,7 +233,7 @@ class Runtime:
             return run_id in self._runs
 
     @staticmethod
-    def _age(record: dict) -> float:
+    def _age(record: dict[str, Any]) -> float:
         return (datetime.now(timezone.utc) - datetime.fromisoformat(record["requested_at"])).total_seconds()
 
     def _resume_decided(self) -> None:
@@ -238,7 +242,7 @@ class Runtime:
             for record in self.store.approvals(status=status):
                 self._resume(record)
 
-    def _resume(self, approval: dict) -> bool:
+    def _resume(self, approval: dict[str, Any]) -> bool:
         """Continue a suspended run after its approval was decided. False if it cannot start now."""
         run = self.store.run(approval["run_id"])
         if run is None or run["status"] != "awaiting_approval":
@@ -272,7 +276,7 @@ class Runtime:
         """
         return load_events(self.store.events(run_id, after))
 
-    def audit_log(self, run_id: str | None = None) -> list[dict]:
+    def audit_log(self, run_id: str | None = None) -> list[dict[str, Any]]:
         return self.store.audit_entries(run_id)
 
     def cancel(self, run_id: str) -> None:
@@ -290,7 +294,7 @@ class Runtime:
         handle.thread.join(timeout)
         return not handle.thread.is_alive()
 
-    def _run(self, request: RunRequest, handle: RunHandle, resume: dict | None = None) -> None:
+    def _run(self, request: RunRequest, handle: RunHandle, resume: dict[str, Any] | None = None) -> None:
         try:
             self._executor.run(request, handle.cancel, resume)
         finally:
@@ -298,7 +302,7 @@ class Runtime:
                 self._runs.pop(request.run_id, None)
 
     @contextmanager
-    def exclusive(self):
+    def exclusive(self) -> Iterator[None]:
         """Exclusive use of the runtime: no run active, none accepted and no model call in flight.
 
         Raises BusyError if a run is active. Use it to switch models or delete state safely.

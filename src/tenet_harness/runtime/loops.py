@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import dataclass
+from typing import Any
 
 from ..errors import LoopDetected
 
@@ -28,10 +29,10 @@ class LoopDetector:
         self._error_streak = 0
 
     @staticmethod
-    def _signature(name: str, args: dict) -> str:
+    def _signature(name: str, args: dict[str, Any]) -> str:
         return name + json.dumps(args, sort_keys=True, default=str)
 
-    def check(self, name: str, args: dict) -> str | None:
+    def check(self, name: str, args: dict[str, Any]) -> str | None:
         """Return a message for the model if this call must not run; raise LoopDetected to stop the run."""
         if self._executed.get(self._signature(name, args), 0) < self.policy.max_identical_calls:
             return None
@@ -43,7 +44,7 @@ class LoopDetector:
             "run. Do not repeat it; answer with the information you already have."
         )
 
-    def record(self, name: str, args: dict, status: str) -> None:
+    def record(self, name: str, args: dict[str, Any], status: str) -> None:
         """Register an executed call and its result status."""
         key = self._signature(name, args)
         self._executed[key] = self._executed.get(key, 0) + 1
