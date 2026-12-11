@@ -3,7 +3,9 @@
 Needs the ``openai`` extra: ``pip install tenet-harness[openai]``.
 """
 
-from .base import Capabilities
+from typing import Any, Literal, overload
+from langchain_core.language_models import BaseChatModel
+from .base import Capabilities, StructuredModel
 
 
 class OpenAICompatibleProvider:
@@ -43,10 +45,16 @@ class OpenAICompatibleProvider:
             context_window=context_window,
         )
 
-    def chat(self, structured: bool = False):
+    @overload
+    def chat(self, structured: Literal[False] = False) -> BaseChatModel: ...
+    @overload
+    def chat(self, structured: Literal[True]) -> StructuredModel: ...
+    @overload
+    def chat(self, structured: bool) -> BaseChatModel | StructuredModel: ...
+    def chat(self, structured: bool = False) -> BaseChatModel | StructuredModel:
         from langchain_openai import ChatOpenAI
 
-        options: dict = {}
+        options: dict[str, Any] = {}
         if structured and self.capabilities.json_mode:
             options["model_kwargs"] = {"response_format": {"type": "json_object"}}
         model = ChatOpenAI(
