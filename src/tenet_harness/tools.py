@@ -1,8 +1,9 @@
 """Tool contracts: the unit the model can call (Tool) and the unit of extension (Toolset)."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 

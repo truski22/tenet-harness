@@ -1,6 +1,8 @@
 """Provider adapters are built and configured without any network access."""
 
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langgraph.checkpoint.memory import MemorySaver
+from pydantic import BaseModel
 
 from tenet_harness import (
     AgentDefinition,
@@ -19,9 +21,6 @@ from tenet_harness import (
 )
 from tenet_harness.providers.json_only import INSTRUCTION, JsonOnly, strip_fences
 from tenet_harness.testing import FakeProvider, InMemoryStore
-from langgraph.checkpoint.memory import MemorySaver
-from langchain_core.messages import SystemMessage
-from pydantic import BaseModel
 
 
 def test_providers_without_declared_capabilities_get_permissive_defaults():

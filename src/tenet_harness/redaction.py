@@ -1,7 +1,8 @@
 """Masking secrets before arguments reach the audit log, approvals or event stream."""
 
 import re
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 Redactor = Callable[[dict[str, Any]], dict[str, Any]]
 

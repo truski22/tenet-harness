@@ -311,7 +311,7 @@ def test_final_answer_is_kept_even_if_it_crosses_the_limit(world_factory):
     world.submit()
     assert world.runtime.wait("r1", 5)
     assert world.run()["status"] == "completed" and world.run()["reply"] == "Long answer."
-    done = [e for e in world.runtime.store.events("r1") if e["type"] == "done"][0]
+    done = next(e for e in world.runtime.store.events("r1") if e["type"] == "done")
     assert done["data"]["input_tokens"] == 500 and done["data"]["estimated_calls"] == 0
 
 
@@ -321,7 +321,7 @@ def test_missing_provider_usage_is_estimated(world_factory):
     assert world.runtime.wait("r1", 5)
     run = world.run()
     assert run["model_calls"] == 1 and run["input_tokens"] > 0 and run["output_tokens"] > 0
-    done = [e for e in world.runtime.store.events("r1") if e["type"] == "done"][0]
+    done = next(e for e in world.runtime.store.events("r1") if e["type"] == "done")
     assert done["data"]["estimated_calls"] == 1
 
 

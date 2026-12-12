@@ -6,11 +6,14 @@ events with :func:`parse_event` (strict) or :func:`load_event` (tolerant of even
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 __all__ = [
+    "EVENT_MODELS",
+    "EVENT_TYPES",
+    "TERMINAL_EVENT_TYPES",
     "ApprovalDecision",
     "ApprovalOutcome",
     "ApprovalRequest",
@@ -19,8 +22,6 @@ __all__ = [
     "BaseEvent",
     "BudgetExceededEvent",
     "DoneEvent",
-    "EVENT_MODELS",
-    "EVENT_TYPES",
     "ErrorEvent",
     "FinalStatus",
     "LoopDetectedEvent",
@@ -33,7 +34,6 @@ __all__ = [
     "StartEvent",
     "StoredEvent",
     "SuspendedEvent",
-    "TERMINAL_EVENT_TYPES",
     "TokenEvent",
     "ToolResultEvent",
     "ToolStartEvent",
@@ -219,26 +219,24 @@ EVENT_MODELS: tuple[type[BaseEvent], ...] = (
 """Every run event model, in no particular order."""
 
 TypedRunEvent = Annotated[
-    Union[
-        StartEvent,
-        ResumedEvent,
-        SuspendedEvent,
-        ResetEvent,
-        TokenEvent,
-        ToolStartEvent,
-        ToolResultEvent,
-        ReplyEvent,
-        MemoryQueuedEvent,
-        MemorySavedEvent,
-        MemoryFailedEvent,
-        WarningEvent,
-        ErrorEvent,
-        LoopDetectedEvent,
-        BudgetExceededEvent,
-        ApprovalRequiredEvent,
-        ApprovalResolvedEvent,
-        DoneEvent,
-    ],
+    StartEvent
+    | ResumedEvent
+    | SuspendedEvent
+    | ResetEvent
+    | TokenEvent
+    | ToolStartEvent
+    | ToolResultEvent
+    | ReplyEvent
+    | MemoryQueuedEvent
+    | MemorySavedEvent
+    | MemoryFailedEvent
+    | WarningEvent
+    | ErrorEvent
+    | LoopDetectedEvent
+    | BudgetExceededEvent
+    | ApprovalRequiredEvent
+    | ApprovalResolvedEvent
+    | DoneEvent,
     Field(discriminator="type"),
 ]
 """Any run event. Narrow it with ``isinstance`` or ``match`` on the concrete classes."""
@@ -272,7 +270,7 @@ def event_json_schema() -> dict[str, Any]:
 
 
 class UnknownEvent(BaseModel):
-    """An event this version cannot describe (written by a newer or a much older version). Kept, not dropped."""
+    """An event this version cannot describe (written by a newer or much older version). Kept, not dropped."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -283,7 +281,7 @@ class UnknownEvent(BaseModel):
     payload: dict[str, Any] = Field(default_factory=dict)
 
 
-StoredEvent = Union[TypedRunEvent, UnknownEvent]
+StoredEvent = TypedRunEvent | UnknownEvent
 """What :func:`load_event` returns: a typed event, or an :class:`UnknownEvent` that could not be upgraded."""
 
 
@@ -302,9 +300,9 @@ def event_payload(event: BaseEvent) -> dict[str, Any]:
 def load_event(payload: dict[str, Any]) -> StoredEvent:
     """Parse a stored event, tolerating events written by older versions.
 
-    Fields a model does not know are dropped and a missing ``version`` is assumed to be 1. If the event still does
-    not validate, or its type is unknown, an :class:`UnknownEvent` holding the raw payload is returned instead of
-    raising, so one odd row never makes a whole run's history unreadable.
+    Fields a model does not know are dropped and a missing ``version`` is assumed to be 1. If the event still
+    does not validate, or its type is unknown, an :class:`UnknownEvent` holding the raw payload is returned
+    instead of raising, so one odd row never makes a whole run's history unreadable.
     """
     try:
         return parse_event(payload)

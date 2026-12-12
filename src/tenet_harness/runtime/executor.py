@@ -1,9 +1,10 @@
 """Execution of a single run, from accepted request to a finished, persisted outcome."""
 
 import logging
+from collections.abc import Callable
 from threading import Event
-from typing import Any, Callable, cast
 from time import monotonic
+from typing import Any, cast
 
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, ToolMessage
 from langchain_core.runnables import RunnableConfig
@@ -190,7 +191,7 @@ class RunExecutor:
     ) -> str:
         current = None
         for item in graph.stream(payload, config, stream_mode="messages"):
-            # stream_mode="messages" yields (message chunk, metadata) pairs; the stubs do not narrow on the mode.
+            # stream_mode="messages" yields (message chunk, metadata) pairs; the stubs do not narrow on it.
             chunk, meta = cast(tuple[BaseMessage, dict[str, Any]], item)
             context.check()
             if meta.get("langgraph_node") != "agent" or not isinstance(chunk, AIMessageChunk):

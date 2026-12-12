@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from conftest import FakeProvider
 from langchain_core.messages import AIMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel
 
@@ -8,7 +9,6 @@ from tenet_harness import AgentDefinition, Effect, Registry, RunRequest, Tool, T
 from tenet_harness.routing import CombinedRouter, EmbeddingRouter, KeywordRouter
 from tenet_harness.runtime import Runtime
 from tenet_harness.storage import Store
-from conftest import FakeProvider
 
 
 class Empty(BaseModel):
@@ -78,7 +78,7 @@ def test_unrelated_turn_only_binds_core_and_meta_tool(tmp_path):
 
 def test_keyword_routing_bounds_and_marks_external_results(tmp_path):
     many = lambda ctx, args: ToolResult(status="success", data=[{"title": "x" * 40}] * 50)  # noqa: E731
-    runtime, provider, calls = build(tmp_path, [call("ext_read"), AIMessage(content="Listo.")], many)
+    runtime, provider, _calls = build(tmp_path, [call("ext_read"), AIMessage(content="Listo.")], many)
     try:
         assert run(runtime, "¿Qué merge requests tengo en GitLab?")["status"] == "completed"
         assert "ext_read" in bound_names(provider) and "use_toolset" not in bound_names(provider)
@@ -123,7 +123,7 @@ def test_unavailable_toolset_is_never_bound(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "failure, message",
+    ("failure", "message"),
     [
         (ToolError("Token caducado."), "Token caducado."),
         (RuntimeError("secret internals"), "unexpectedly"),
@@ -136,7 +136,7 @@ def test_tool_failures_become_error_results(tmp_path, failure, message):
     runtime, provider, _ = build(tmp_path, [call("ext_read"), AIMessage(content="Falló.")], fail)
     try:
         assert run(runtime, "pipeline de gitlab")["status"] == "completed"
-        result = [e for e in runtime.store.events("r1") if e["type"] == "tool_result"][0]
+        result = next(e for e in runtime.store.events("r1") if e["type"] == "tool_result")
         assert result["status"] == "error" and message in result["data"]["message"]
         assert "secret internals" not in tool_messages(provider)[0].content
     finally:

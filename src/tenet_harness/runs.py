@@ -1,14 +1,14 @@
 """Run-level types: the request, the event stream and the per-run context handed to tools."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from threading import Event
 from time import monotonic
-from typing import Any, Callable, Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
 from .errors import Cancelled
-
 
 TERMINAL = frozenset({"completed", "failed", "cancelled", "interrupted"})
 

@@ -1,8 +1,8 @@
 """Token accounting and budgets."""
 
-from typing import Any
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.messages.utils import count_tokens_approximately
@@ -23,7 +23,7 @@ class Budget:
 
 
 def start_of_day_utc() -> str:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return now.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()
 
 

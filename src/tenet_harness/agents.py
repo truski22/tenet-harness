@@ -1,13 +1,14 @@
 """Agent definition and the registry that validates it."""
 
-from dataclasses import dataclass
 import builtins
-from typing import Any, Callable
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 from langchain_core.messages import SystemMessage
 
-from .runs import RunContext
 from .routing.base import Router
+from .runs import RunContext
 from .tools import Tool, Toolset
 
 

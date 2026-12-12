@@ -4,7 +4,9 @@ Needs the ``openai`` extra: ``pip install tenet-harness[openai]``.
 """
 
 from typing import Any, Literal, overload
+
 from langchain_core.language_models import BaseChatModel
+
 from .base import Capabilities, StructuredModel
 
 

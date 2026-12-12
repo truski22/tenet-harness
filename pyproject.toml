@@ -62,4 +62,32 @@ target-version = "py311"
 line-length = 110
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F"]
+select = [
+  "E",    # pycodestyle errors
+  "W",    # pycodestyle warnings
+  "F",    # pyflakes
+  "I",    # import order
+  "B",    # bugbear: likely bugs and design problems
+  "UP",   # pyupgrade: syntax for the supported Python versions
+  "SIM",  # simplifications
+  "C4",   # comprehensions
+  "PIE",  # misc. lints
+  "RET",  # return statements
+  "PERF", # performance anti-patterns
+  "PT",   # pytest style
+  "RUF",  # ruff-specific rules
+]
+ignore = [
+  "PT018",  # tests assert related facts together (`assert a and b`); splitting adds noise, not safety
+]
+
+[tool.ruff.lint.flake8-bugbear]
+# Frozen dataclasses: safe as default argument values.
+extend-immutable-calls = [
+  "tenet_harness.messages.Messages",
+  "tenet_harness.runtime.budget.Budget",
+  "tenet_harness.runtime.loops.LoopPolicy",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["tenet_harness"]
