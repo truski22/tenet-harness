@@ -1,7 +1,7 @@
 """Semantic routing by similarity between the message and each toolset's example requests."""
 
 import math
-from typing import Callable, Sequence
+from collections.abc import Callable, Sequence
 
 from ..tools import Toolset
 
@@ -22,13 +22,16 @@ class EmbeddingRouter:
     @staticmethod
     def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
         norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))
-        return sum(x * y for x, y in zip(a, b)) / norm if norm else 0.0
+        # strict: vectors of different dimensions come from different models; never score them silently
+        return sum(x * y for x, y in zip(a, b, strict=True)) / norm if norm else 0.0
 
     def select(self, text: str, candidates: list[Toolset]) -> list[Toolset]:
         samples = {ts.id: ts.examples or (ts.summary,) for ts in candidates}
         missing = list(dict.fromkeys(s for group in samples.values() for s in group if s not in self._cache))
         query, *vectors = self.embed([text, *missing])
-        self._cache.update(zip(missing, vectors))
+        if len(vectors) != len(missing):
+            raise ValueError(f"Embedder returned {len(vectors) + 1} vectors for {len(missing) + 1} texts.")
+        self._cache.update(zip(missing, vectors, strict=True))
         scored = sorted(
             ((max(self._cosine(query, self._cache[s]) for s in samples[ts.id]), ts) for ts in candidates),
             key=lambda pair: pair[0],

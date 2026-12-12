@@ -181,3 +181,24 @@ def test_routers():
 
     combined = CombinedRouter(KeywordRouter(), EmbeddingRouter(offline))
     assert combined.select("merge request", [gitlab, calendar]) == [gitlab]
+
+
+def test_embedding_router_rejects_mismatched_vectors():
+    gitlab = Toolset("gitlab", "code reviews", (), examples=("¿MRs abiertos?",))
+    calendar = Toolset("calendar", "meetings", ())
+
+    def too_few(texts):
+        return [[1.0, 0.0] for _ in texts[:-1]]
+
+    with pytest.raises(ValueError, match=r"Embedder returned 2 vectors for 3 texts\."):
+        EmbeddingRouter(too_few).select("hola", [gitlab, calendar])
+
+    def mixed_dimensions(texts):
+        return [[1.0, 0.0, 0.0] if text == "hola" else [1.0, 0.0] for text in texts]
+
+    with pytest.raises(ValueError, match=r"shorter|longer"):
+        EmbeddingRouter(mixed_dimensions).select("hola", [gitlab, calendar])
+
+    # Inside a CombinedRouter the faulty embedder is skipped and keyword routing still answers.
+    combined = CombinedRouter(KeywordRouter(), EmbeddingRouter(too_few))
+    assert combined.select("meetings", [gitlab, calendar]) == []
