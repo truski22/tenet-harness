@@ -20,7 +20,7 @@ history readable.
 | Gate | Command |
 | --- | --- |
 | Lockfile is current | `uv lock --check` |
-| Lint | `uv run ruff check src tests examples scripts` |
+| Lint (pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify, pytest style, ruff rules) | `uv run ruff check src tests examples scripts` |
 | Formatting | `uv run ruff format --check src tests examples scripts` |
 | Types (`mypy --strict` on the whole package) | `uv run mypy src` |
 | Tests on 3.11 / 3.12 / 3.13, coverage >= 90 % | `uv run pytest -q --cov=tenet_harness` |
@@ -38,6 +38,9 @@ history readable.
 - Typing: the whole package is checked with `mypy --strict` (`strict = true`, plus `warn_unreachable`). Never add a
   `[[tool.mypy.overrides]]` block that relaxes a `tenet_harness` module; `tests/unit/test_typing_config.py` fails if
   one appears. A `# type: ignore[code]` needs the error code and a comment saying why.
+- Lint: the rule set lives in `[tool.ruff.lint]`. Fix findings rather than suppressing them; a `# noqa: CODE` needs a
+  reason on the same line, and widening `ignore` needs the reason written next to the rule.
+- `pytest.raises` always names the specific exception and a `match=` (or checks `.code` on `HarnessError`s).
 - Never weaken a gate (lower coverage, skip a test, add `# type: ignore` without a reason) to get green.
 
 ## Roadmap work
