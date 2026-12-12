@@ -43,7 +43,7 @@ def test_store_contract(store):
 def test_memory_queue_is_bounded(store):
     for i in range(32):
         store.queue_memory(f"r{i}", "a", "t", "x", "")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Memory queue is full"):
         store.queue_memory("overflow", "a", "t", "x", "")
 
 
@@ -64,7 +64,7 @@ def test_runtime_runs_on_the_in_memory_store():
 
 
 def test_sqlite_checkpointer_is_required_for_other_stores():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="Pass a checkpointer"):
         Runtime(Registry(), FakeProvider(), InMemoryStore())
 
 

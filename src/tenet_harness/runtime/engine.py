@@ -1,13 +1,13 @@
 """Runtime: accepts runs, tracks the active ones and exposes control operations."""
 
-from typing import Any
 import logging
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from threading import Event, Lock, Thread
+from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import BaseCheckpointSaver
@@ -234,7 +234,7 @@ class Runtime:
 
     @staticmethod
     def _age(record: dict[str, Any]) -> float:
-        return (datetime.now(timezone.utc) - datetime.fromisoformat(record["requested_at"])).total_seconds()
+        return (datetime.now(UTC) - datetime.fromisoformat(record["requested_at"])).total_seconds()
 
     def _resume_decided(self) -> None:
         """Resume runs whose approval was decided but whose process died before they could continue."""

@@ -1,3 +1,4 @@
+import contextlib
 from typing import Protocol
 
 
@@ -27,10 +28,8 @@ class KeyringSecrets:
         import keyring
         from keyring.errors import PasswordDeleteError
 
-        try:
+        with contextlib.suppress(PasswordDeleteError):
             keyring.delete_password(self.service, key)
-        except PasswordDeleteError:
-            pass
 
 
 class MemorySecrets:

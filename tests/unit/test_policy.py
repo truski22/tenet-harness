@@ -73,7 +73,7 @@ def test_effects_toolsets_and_default():
 
 
 @pytest.mark.parametrize(
-    "op, value, have, expected",
+    ("op", "value", "have", "expected"),
     [
         ("eq", "a", "a", True),
         ("eq", "a", "b", False),

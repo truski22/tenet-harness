@@ -1,6 +1,7 @@
 """Ask a model that has no JSON mode for JSON, and clean what comes back."""
 
 import re
+
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, SystemMessage
 

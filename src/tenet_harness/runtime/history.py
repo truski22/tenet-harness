@@ -1,9 +1,10 @@
 """Reading conversation state back from LangGraph checkpoints."""
 
 from typing import Any
+
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
-from langgraph.checkpoint.base import BaseCheckpointSaver
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import BaseCheckpointSaver
 
 
 def thread_messages(checkpointer: BaseCheckpointSaver[Any], config: RunnableConfig) -> list[BaseMessage]:

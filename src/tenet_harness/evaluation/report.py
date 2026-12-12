@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
 from statistics import mean
+from typing import Any
 
 from .stats import percentile, wilson
 

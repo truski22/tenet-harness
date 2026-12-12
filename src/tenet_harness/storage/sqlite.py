@@ -1,22 +1,21 @@
 """SQLite run store."""
 
-from typing import Any
 import json
 import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from ..events import build_event, event_payload
-
 
 SCHEMA_VERSION = 3
 
 
 def timestamp() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 class Store:
@@ -59,8 +58,9 @@ class Store:
             if "tool_call_id" not in approval_columns:
                 db.execute("ALTER TABLE approvals ADD COLUMN tool_call_id TEXT NOT NULL DEFAULT ''")
             db.execute(
-                "CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, "
-                "run_id TEXT NOT NULL, thread_id TEXT NOT NULL, kind TEXT NOT NULL, tool TEXT, data TEXT NOT NULL)"
+                "CREATE TABLE IF NOT EXISTS audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "ts TEXT NOT NULL, run_id TEXT NOT NULL, thread_id TEXT NOT NULL, kind TEXT NOT NULL, "
+                "tool TEXT, data TEXT NOT NULL)"
             )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS run_events (run_id TEXT NOT NULL, sequence INTEGER NOT NULL, "
@@ -111,7 +111,8 @@ class Store:
             return [
                 dict(row)
                 for row in db.execute(
-                    "SELECT thread_id AS id,title,updated_at,agent_id FROM conversations ORDER BY updated_at DESC"
+                    "SELECT thread_id AS id,title,updated_at,agent_id FROM conversations "
+                    "ORDER BY updated_at DESC"
                 )
             ]
 
@@ -123,7 +124,8 @@ class Store:
     def touch(self, thread_id: str, agent_id: str, text: str) -> None:
         with self.connect() as db:
             db.execute(
-                "INSERT INTO conversations (thread_id,title,created_at,updated_at,agent_id) VALUES (?,?,?,?,?) "
+                "INSERT INTO conversations (thread_id,title,created_at,updated_at,agent_id) "
+                "VALUES (?,?,?,?,?) "
                 "ON CONFLICT(thread_id) DO UPDATE SET updated_at=excluded.updated_at",
                 (
                     thread_id,
@@ -300,7 +302,8 @@ class Store:
             return [
                 json.loads(row[0])
                 for row in db.execute(
-                    "SELECT payload FROM run_events WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT 200",
+                    "SELECT payload FROM run_events WHERE run_id=? AND sequence>? "
+                    "ORDER BY sequence LIMIT 200",
                     (run_id, after),
                 )
             ]

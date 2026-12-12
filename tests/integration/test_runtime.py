@@ -1,13 +1,13 @@
 import time
 
 import pytest
+from conftest import FakeProvider
 from langchain_core.messages import AIMessage, SystemMessage
 from pydantic import BaseModel
 
-from tenet_harness import AgentDefinition, Registry, RunRequest, Tool, ToolResult, Toolset
+from tenet_harness import AgentDefinition, Registry, RunRejected, RunRequest, Tool, ToolResult, Toolset
 from tenet_harness.runtime import Runtime
 from tenet_harness.storage import Store
-from conftest import FakeProvider
 
 
 def wait(runtime, run_id):
@@ -28,13 +28,15 @@ def test_second_agent_run_idempotency_and_isolation(tmp_path, provider):
         assert len(provider.model_instance.calls) == 1
         assert runtime.history("t1")[0]["content"] == "hello"
         assert store.events("r1")[-1]["type"] == "done"
-        with pytest.raises(ValueError):
+        with pytest.raises(RunRejected) as conflict:
             runtime.submit(request.model_copy(update={"text": "changed"}))
+        assert conflict.value.code == "IDEMPOTENCY_CONFLICT"
         registry.register(
             AgentDefinition("other", "Other", "", (), lambda ctx: SystemMessage(content="Other."))
         )
-        with pytest.raises(ValueError):
+        with pytest.raises(RunRejected) as other:
             runtime.submit(request.model_copy(update={"run_id": "r2", "agent_id": "other"}))
+        assert other.value.code == "OTHER_AGENT"
     finally:
         runtime.close()
 

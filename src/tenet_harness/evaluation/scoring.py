@@ -6,11 +6,11 @@ and comparable between models and code versions. The application supplies the Ob
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import Any
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
+from typing import Any
 
 from ..agents import META_TOOL
 

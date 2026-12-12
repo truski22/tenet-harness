@@ -4,7 +4,15 @@ from tenet_harness.evaluation import Observation, compare, render_markdown, scor
 
 
 def observation(**overrides):
-    base = dict(status="completed", reply="", tools=[], calls=[], evidence="", state={}, seconds=1.0)
+    base = {
+        "status": "completed",
+        "reply": "",
+        "tools": [],
+        "calls": [],
+        "evidence": "",
+        "state": {},
+        "seconds": 1.0,
+    }
     return Observation(**{**base, **overrides})
 
 

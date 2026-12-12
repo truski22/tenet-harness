@@ -1,8 +1,9 @@
 """Background worker that runs an agent's post-run memory extraction, one job at a time."""
 
 import logging
+from collections.abc import Callable
 from threading import Event, Thread
-from typing import Any, Callable
+from typing import Any
 
 from ..agents import Registry
 from ..errors import Cancelled

@@ -120,14 +120,12 @@ def test_exclusive_requires_idle_runtime_and_blocks_submissions(tmp_path):
         with runtime.exclusive():
             with pytest.raises(BusyError):
                 runtime.submit(request("r1", "t1"))
-            with pytest.raises(BusyError):
-                with runtime.exclusive():
-                    pass
+            with pytest.raises(BusyError), runtime.exclusive():
+                pass
         runtime.submit(request("r1", "t1"))
         assert provider.entered.acquire(timeout=5)
-        with pytest.raises(BusyError):
-            with runtime.exclusive():
-                pass
+        with pytest.raises(BusyError), runtime.exclusive():
+            pass
     finally:
         provider.release.set()
         runtime.close()
@@ -180,12 +178,10 @@ def test_model_gate_wait_is_abortable():
     def abort():
         raise RuntimeError("abort")
 
-    with gate.slot():
-        with pytest.raises(RuntimeError):
-            with gate.slot(abort):
-                pass
+    with gate.slot(), pytest.raises(RuntimeError), gate.slot(abort):
+        pass
 
 
 def test_model_gate_rejects_invalid_limit():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="at least 1"):
         ModelGate(0)

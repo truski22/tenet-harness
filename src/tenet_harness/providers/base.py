@@ -35,7 +35,7 @@ class StructuredModel(Protocol):
 
 @runtime_checkable
 class Provider(Protocol):
-    """``chat()`` is the tool-calling model the runtime uses; ``chat(structured=True)`` is for JSON extraction."""
+    """``chat()`` is the runtime's tool-calling model; ``chat(structured=True)`` is for JSON extraction."""
 
     @overload
     def chat(self, structured: Literal[False] = False) -> BaseChatModel: ...

@@ -1,7 +1,9 @@
 """Anthropic adapter. Needs the ``anthropic`` extra: ``pip install tenet-harness[anthropic]``."""
 
 from typing import Any, Literal, overload
+
 from langchain_core.language_models import BaseChatModel
+
 from .base import Capabilities, StructuredModel
 from .json_only import JsonOnly
 
