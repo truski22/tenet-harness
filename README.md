@@ -19,7 +19,7 @@ toolkit. Python, built on LangGraph.
 | Governance | Policy-as-code (YAML, first match wins, external writes need approval by default), human approval checkpoints, loop and failure detection, per-run and per-day token budgets, append-only audit log with secret redaction. See [docs/governance.md](docs/governance.md) |
 | Untrusted data | Toolsets marked `external` wrap results as `untrusted_data`; the registry rejects non-read tools on external toolsets |
 | Durability | `RunStore` protocol (SQLite and in-memory implementations), replayable events by sequence number, LangGraph checkpoints, idempotent run IDs, interrupted-run recovery |
-| Evaluation | Rule-based scoring (no LLM judge), pass@1 with Wilson intervals, pass^k reliability, critical-failure gate, baseline comparison |
+| Evaluation | Rule-based scoring (no LLM judge), pass@1 with Wilson intervals, pass^k reliability, critical-failure gate, baseline comparison, cross-provider reports |
 | Testing | `tenet_harness.testing.FakeProvider` for deterministic, offline agent tests |
 | Localisation | Runtime texts are injected through `Messages`; error codes are stable |
 
@@ -29,6 +29,7 @@ toolkit. Python, built on LangGraph.
 uv sync --extra integrations
 uv run python examples/echo_agent.py       # scripted model, no Ollama needed
 uv run python examples/approval_agent.py   # an external write paused for human approval
+uv run python examples/cross_provider_eval.py  # one suite, two providers, compared side by side
 uv run pytest -q
 ```
 
@@ -89,6 +90,23 @@ written by older versions: unknown fields are dropped, and anything that still d
 `UnknownEvent` with the raw payload instead of raising. `store.events()` keeps returning plain dictionaries, and
 `event_json_schema()` exports the union as JSON Schema for clients in other languages.
 
+## Evaluating across providers
+
+Write the suite once as `EvalCase`s, give `run_suite` a function that drives your agent through one case and
+returns an `Observation` (`observation_from_events(runtime.events(run_id), seconds=...)` fills in status, reply,
+tool results and evidence), and run it once per provider. `compare_providers` puts the reports side by side:
+
+```python
+reports = {name: run_suite(CASES, make_runner(provider), label=name) for name, provider in providers.items()}
+print(render_provider_matrix(compare_providers(reports)))
+```
+
+The matrix shows every metric per provider (best in bold), a ranking by pass@1 with 95% intervals, the cases where
+providers disagree and a critical-failure gate per provider. It refuses to call a gap meaningful when the intervals
+overlap ("statistically tied"), and warns when the reports come from different datasets (`dataset_fingerprint`).
+A run that raises is scored as a failure instead of aborting the suite. See
+[`examples/cross_provider_eval.py`](examples/cross_provider_eval.py).
+
 ## Package layout
 
 ```
@@ -101,7 +119,7 @@ tenet_harness/
   providers/    Provider protocol · Capabilities · Ollama, OpenAI-compatible and Anthropic adapters
   routing/      Router protocol · keyword, embedding and combined routers
   storage/      RunStore protocol · SQLite implementation
-  evaluation/   scoring · stats · report
+  evaluation/   scoring · stats · report · suite (runner) · matrix (cross-provider comparison)
   integrations/ Integration protocol, secrets
   testing.py    FakeProvider, InMemoryStore
 ```
@@ -123,7 +141,7 @@ Done and still open, in order:
 
 1. ~~Split `Runtime._run`; per-run cancellation and concurrent runs; storage protocol~~ (done in 0.1)
 2. ~~Policy-as-code, human approval, loop detection, token budgets, audit log~~ (done in 0.1)
-3. ~~Provider adapters (Anthropic, OpenAI-compatible) and provider capabilities~~ (done); a cross-provider eval report is still open
+3. ~~Provider adapters (Anthropic, OpenAI-compatible), provider capabilities, cross-provider eval report~~ (done)
 4. ~~Typed run events, `mypy --strict`~~ (done)
 5. ~~Durable approvals that survive a restart~~ (done); approval endpoints in a server entrypoint
 6. MCP client / server adapters
