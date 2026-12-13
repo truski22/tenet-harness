@@ -27,3 +27,13 @@ def test_example_policy_file_is_valid():
         "sandbox-is-free",
         "destructive-needs-a-human",
     ]
+
+
+def test_cross_provider_example_compares_two_scripted_providers(capsys):
+    runpy.run_path(
+        str(Path(__file__).resolve().parents[2] / "examples" / "cross_provider_eval.py"), run_name="__main__"
+    )
+    out = capsys.readouterr().out
+    assert "| pass@1 | **100.0%** | 66.7% |" in out
+    assert "| `apples` | 100% | 0% |" in out
+    assert "- `guessing`: FAILED - 3 critical run(s) failed" in out
