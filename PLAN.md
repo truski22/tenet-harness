@@ -11,7 +11,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
 - [x] Day 4 — `mypy --strict` on `runtime/`, `providers/`, `storage/`; strict mode enforced in CI
       (went further: the whole package, so `strict = true` is global)
 - [x] Day 5 — Wider ruff rule set (isort, bugbear, pyupgrade, simplify) and the fixes it requires
-- [ ] Day 6 — Cross-provider evaluation report: one suite against several providers, side by side
+- [x] Day 6 — Cross-provider evaluation report: one suite against several providers, side by side
 - [ ] Day 7 — `tenet` CLI: `run`, `eval`, `events <run_id>`
 - [ ] Day 8 — HTTP server (optional extra): approval endpoints — list, approve, reject
 - [ ] Day 9 — HTTP server: submit runs and stream run events (SSE)
