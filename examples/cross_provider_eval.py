@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, BaseMessage, SystemMessage, ToolM
 from pydantic import BaseModel
 
 from tenet_harness import AgentDefinition, Effect, Registry, RunRequest, Tool, ToolResult, Toolset
+from tenet_harness.cli import CliApp
 from tenet_harness.evaluation import (
     EvalCase,
     Observation,
@@ -97,6 +98,23 @@ class GuessingModel(FakeModel):
         if isinstance(messages[-1], ToolMessage):
             return AIMessage(content="7 pears.")
         return AIMessage(content="Hi there.")
+
+
+def _app(label: str, model: FakeModel) -> CliApp:
+    provider = FakeProvider()
+    provider.model_instance = model
+    registry = Registry()
+    registry.register(agent)
+    return CliApp(registry, provider, "stock", label=label)
+
+
+def careful_app() -> CliApp:
+    """For the CLI: ``tenet eval suite.yaml --app examples/cross_provider_eval.py:careful_app``."""
+    return _app("careful", CarefulModel())
+
+
+def guessing_app() -> CliApp:
+    return _app("guessing", GuessingModel())
 
 
 def _item(messages: list[BaseMessage]) -> str:

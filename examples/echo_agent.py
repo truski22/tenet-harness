@@ -1,6 +1,7 @@
 """Smallest complete agent: one read-only tool, scripted model, no Ollama or network needed.
 
 uv run python examples/echo_agent.py
+uv run tenet run examples/echo_agent.py:app "Say hello"     # the same agent through the CLI
 """
 
 import tempfile
@@ -11,6 +12,7 @@ from langchain_core.messages import AIMessage, SystemMessage
 from pydantic import BaseModel
 
 from tenet_harness import AgentDefinition, Effect, Registry, RunRequest, Tool, ToolResult, Toolset
+from tenet_harness.cli import CliApp
 from tenet_harness.runtime import TERMINAL, Runtime
 from tenet_harness.storage import Store
 from tenet_harness.testing import FakeProvider
@@ -36,16 +38,28 @@ agent = AgentDefinition(
     context=lambda context: SystemMessage(content="Use only your registered tools."),
 )
 
-if __name__ == "__main__":
-    registry = Registry()
-    registry.register(agent)
-    # The scripted model first calls the tool, then answers; swap FakeProvider for OllamaProvider to go live.
-    model = FakeProvider(
+
+def scripted_model() -> FakeProvider:
+    """First calls the tool, then answers; swap FakeProvider for OllamaProvider to go live."""
+    return FakeProvider(
         [
             AIMessage(content="", tool_calls=[{"name": "echo", "id": "c1", "args": {"text": "hello"}}]),
             AIMessage(content="The tool returned: hello"),
         ]
     )
+
+
+def app() -> CliApp:
+    """Entry point for the ``tenet`` CLI."""
+    registry = Registry()
+    registry.register(agent)
+    return CliApp(registry, scripted_model(), "echo", label="echo-scripted")
+
+
+if __name__ == "__main__":
+    registry = Registry()
+    registry.register(agent)
+    model = scripted_model()
     with tempfile.TemporaryDirectory() as tmp:
         store = Store(Path(tmp) / "harness.sqlite")
         runtime = Runtime(registry, model, store)

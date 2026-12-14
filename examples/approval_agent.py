@@ -1,6 +1,7 @@
 """An agent that wants to close a ticket in an external system, under policy and human approval.
 
     uv run python examples/approval_agent.py
+    uv run tenet run examples/approval_agent.py:app "Close OPS-42"   # you are the approver
 
 A scripted model asks to close a ticket. The baseline policy requires approval for writes to external
 systems, so the run pauses until a "person" (a thread here) approves it. Swap FakeProvider for
@@ -27,6 +28,7 @@ from tenet_harness import (
     ToolResult,
     Toolset,
 )
+from tenet_harness.cli import CliApp
 from tenet_harness.testing import FakeProvider
 
 CLOSED: list[str] = []
@@ -67,10 +69,8 @@ def approver(runtime: Runtime) -> None:
     runtime.resolve_approval(request["id"], approve=True, actor="alice")
 
 
-if __name__ == "__main__":
-    registry = Registry()
-    registry.register(agent)
-    model = FakeProvider(
+def scripted_model() -> FakeProvider:
+    return FakeProvider(
         [
             AIMessage(
                 content="",
@@ -81,6 +81,19 @@ if __name__ == "__main__":
             AIMessage(content="Ticket OPS-42 is closed."),
         ]
     )
+
+
+def app() -> CliApp:
+    """Entry point for the ``tenet`` CLI: the baseline policy asks you before the external write."""
+    registry = Registry()
+    registry.register(agent)
+    return CliApp(registry, scripted_model(), "tickets", runtime_options={"policy": Policy()})
+
+
+if __name__ == "__main__":
+    registry = Registry()
+    registry.register(agent)
+    model = scripted_model()
     with tempfile.TemporaryDirectory() as tmp:
         store = Store(Path(tmp) / "harness.sqlite")
         runtime = Runtime(registry, model, store, policy=Policy())
