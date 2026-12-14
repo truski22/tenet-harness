@@ -30,6 +30,7 @@ uv sync --extra integrations
 uv run python examples/echo_agent.py       # scripted model, no Ollama needed
 uv run python examples/approval_agent.py   # an external write paused for human approval
 uv run python examples/cross_provider_eval.py  # one suite, two providers, compared side by side
+uv run tenet run examples/echo_agent.py:app "Say hello"   # the same agent through the CLI
 uv run pytest -q
 ```
 
@@ -90,6 +91,24 @@ written by older versions: unknown fields are dropped, and anything that still d
 `UnknownEvent` with the raw payload instead of raising. `store.events()` keeps returning plain dictionaries, and
 `event_json_schema()` exports the union as JSON Schema for clients in other languages.
 
+## Command line
+
+`tenet` (also `python -m tenet_harness`) runs agents, replays runs and evaluates suites. It finds your agents through
+an *app*: a `CliApp(registry, provider, agent_id, label=..., runtime_options={...})`, or a function returning one,
+named as `module:attribute` or `path/to/file.py:attribute`.
+
+```bash
+tenet run app.py:app "Close OPS-42" --db tenet.sqlite     # streams tool calls and the reply
+tenet run app.py:app "..." --approvals reject --json       # never prompt; events as JSON lines
+tenet events r-1a2b3c --db tenet.sqlite --after 10         # replay a stored run
+tenet eval suite.yaml --app ollama.py:app --app claude.py:app --repeat 5 --markdown report.md
+```
+
+`run` prompts before any tool the policy sends for approval (`--approvals ask|approve|reject`) and exits `0`
+(completed), `1` (failed) or `3` (cancelled, timed out or suspended). `eval` reads a YAML list of cases (`id`, `text` or
+`turns`, `expect`, `category`, `critical`), prints the single-provider report or the cross-provider matrix, and exits
+`1` when any provider fails a critical case, so it can gate a CI job. Usage errors exit `2`.
+
 ## Evaluating across providers
 
 Write the suite once as `EvalCase`s, give `run_suite` a function that drives your agent through one case and
@@ -122,6 +141,7 @@ tenet_harness/
   evaluation/   scoring · stats · report · suite (runner) · matrix (cross-provider comparison)
   integrations/ Integration protocol, secrets
   testing.py    FakeProvider, InMemoryStore
+  cli.py        the `tenet` command: run · events · eval
 ```
 
 Security model and its limits: [docs/threat-model.md](docs/threat-model.md).
