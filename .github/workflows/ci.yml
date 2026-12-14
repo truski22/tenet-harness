@@ -91,6 +91,7 @@ jobs:
           uv venv /tmp/wheel-env
           uv pip install --python /tmp/wheel-env/bin/python dist/*.whl
           /tmp/wheel-env/bin/python -c "import tenet_harness"
+          /tmp/wheel-env/bin/tenet --version
 
   secrets:
     runs-on: ubuntu-latest
