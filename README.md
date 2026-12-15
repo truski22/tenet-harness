@@ -19,6 +19,7 @@ toolkit. Python, built on LangGraph.
 | Governance | Policy-as-code (YAML, first match wins, external writes need approval by default), human approval checkpoints, loop and failure detection, per-run and per-day token budgets, append-only audit log with secret redaction. See [docs/governance.md](docs/governance.md) |
 | Untrusted data | Toolsets marked `external` wrap results as `untrusted_data`; the registry rejects non-read tools on external toolsets |
 | Durability | `RunStore` protocol (SQLite and in-memory implementations), replayable events by sequence number, LangGraph checkpoints, idempotent run IDs, interrupted-run recovery |
+| Operations | `tenet` CLI (run, replay, evaluate) and an optional token-protected HTTP API for listing and deciding approvals |
 | Evaluation | Rule-based scoring (no LLM judge), pass@1 with Wilson intervals, pass^k reliability, critical-failure gate, baseline comparison, cross-provider reports |
 | Testing | `tenet_harness.testing.FakeProvider` for deterministic, offline agent tests |
 | Localisation | Runtime texts are injected through `Messages`; error codes are stable |
@@ -102,12 +103,42 @@ tenet run app.py:app "Close OPS-42" --db tenet.sqlite     # streams tool calls a
 tenet run app.py:app "..." --approvals reject --json       # never prompt; events as JSON lines
 tenet events r-1a2b3c --db tenet.sqlite --after 10         # replay a stored run
 tenet eval suite.yaml --app ollama.py:app --app claude.py:app --repeat 5 --markdown report.md
+tenet serve app.py:app --db tenet.sqlite                   # approval API, see below
 ```
 
 `run` prompts before any tool the policy sends for approval (`--approvals ask|approve|reject`) and exits `0`
 (completed), `1` (failed) or `3` (cancelled, timed out or suspended). `eval` reads a YAML list of cases (`id`, `text` or
 `turns`, `expect`, `category`, `critical`), prints the single-provider report or the cross-provider matrix, and exits
 `1` when any provider fails a critical case, so it can gate a CI job. Usage errors exit `2`.
+
+## Approval API
+
+`pip install tenet-harness[server]` adds a small HTTP API so approvers can act from a web page, a chat bot or a
+script instead of the terminal. Serve it next to your agents (`create_app(runtime, token=...)` returns an ASGI app
+for any server) or with the CLI:
+
+```bash
+export TENET_API_TOKEN=$(openssl rand -hex 24)
+tenet serve app.py:app --db tenet.sqlite --host 127.0.0.1 --port 8080
+
+curl -H "Authorization: Bearer $TENET_API_TOKEN" localhost:8080/v1/approvals?status=pending
+curl -X POST -H "Authorization: Bearer $TENET_API_TOKEN" -d '{"actor": "alice", "note": "checked"}' \
+     localhost:8080/v1/approvals/<id>/approve        # or /reject
+```
+
+| Route | Returns |
+| --- | --- |
+| `GET /healthz` (no token) | `{"status": "ok", "active_runs": n}` |
+| `GET /v1/approvals?status=&run_id=` | `{"approvals": [...]}`, oldest first, arguments already redacted |
+| `GET /v1/approvals/{id}` | one request |
+| `POST /v1/approvals/{id}/approve` · `/reject` | the decided request; body `{"actor", "note"}`, both optional |
+
+Every route but `/healthz` needs `Authorization: Bearer <token>` (compared in constant time; at least 16
+characters). Without a token the server refuses to start unless you pass `--insecure-no-auth`
+(`allow_unauthenticated=True`), meant for local development only. Errors are `{"error": {"code", "message"}}`: `401
+UNAUTHORIZED`, `404 APPROVAL_NOT_FOUND`, `409 APPROVAL_NOT_PENDING` (already decided), `410 APPROVAL_STALE` (older
+than `approval_ttl` after a restart), `400`/`413`/`422` for bad input. A decision resumes a waiting run, or a run
+suspended by a restart, exactly like `Runtime.resolve_approval`. Bind to localhost or put the server behind TLS.
 
 ## Evaluating across providers
 
@@ -141,7 +172,8 @@ tenet_harness/
   evaluation/   scoring · stats · report · suite (runner) · matrix (cross-provider comparison)
   integrations/ Integration protocol, secrets
   testing.py    FakeProvider, InMemoryStore
-  cli.py        the `tenet` command: run · events · eval
+  cli.py        the `tenet` command: run · events · eval · serve
+  server.py     approval HTTP API (optional `server` extra)
 ```
 
 Security model and its limits: [docs/threat-model.md](docs/threat-model.md).
@@ -163,7 +195,7 @@ Done and still open, in order:
 2. ~~Policy-as-code, human approval, loop detection, token budgets, audit log~~ (done in 0.1)
 3. ~~Provider adapters (Anthropic, OpenAI-compatible), provider capabilities, cross-provider eval report~~ (done)
 4. ~~Typed run events, `mypy --strict`~~ (done)
-5. ~~Durable approvals that survive a restart~~ (done); approval endpoints in a server entrypoint
+5. ~~Durable approvals that survive a restart~~ and approval endpoints in an HTTP server (done); run submission over HTTP with SSE streaming
 6. MCP client / server adapters
 7. OpenTelemetry traces and metrics
 8. Postgres store, container image, Helm chart
