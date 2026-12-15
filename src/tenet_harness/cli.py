@@ -6,6 +6,7 @@ An *app* tells the CLI which agents and model to use. Point at it with ``module:
     tenet run examples/echo_agent.py:app "Say hello"
     tenet events --db tenet.sqlite r-1a2b3c
     tenet eval suite.yaml --app ollama.py:app --app claude.py:app --markdown report.md
+    TENET_API_TOKEN=... tenet serve examples/approval_agent.py:app --port 8080
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import argparse
 import importlib
 import importlib.util
 import json
+import os
 import sys
 import tempfile
 import time
@@ -317,6 +319,39 @@ def command_eval(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
     return EXIT_OK if ok else EXIT_FAILED
 
 
+TOKEN_ENV = "TENET_API_TOKEN"
+
+
+def _serve_forever(app: Any, host: str, port: int) -> None:  # pragma: no cover - blocks until interrupted
+    import uvicorn
+
+    uvicorn.run(app, host=host, port=port, log_level="info")
+
+
+def command_serve(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
+    try:
+        from .server import create_app
+    except ImportError as exc:
+        raise CliError(
+            "The HTTP server needs the server extra: pip install 'tenet-harness[server]'."
+        ) from exc
+    token = os.environ.get(TOKEN_ENV) or None
+    if token is None and not args.insecure_no_auth:
+        raise CliError(f"Set {TOKEN_ENV} (16+ characters) or pass --insecure-no-auth for local development.")
+    app = load_app(args.app)
+    runtime = app.runtime(Store(Path(args.db)))
+    try:
+        asgi = create_app(runtime, token=token, allow_unauthenticated=args.insecure_no_auth)
+        out.write(f"serving approvals for {args.db} on http://{args.host}:{args.port}\n")
+        out.flush()
+        _serve_forever(asgi, args.host, args.port)
+    except ValueError as exc:
+        raise CliError(str(exc)) from exc
+    finally:
+        runtime.close()
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="tenet", description="Run, inspect and evaluate tenet-harness agents."
@@ -356,6 +391,18 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--markdown", help="also write the report to this file")
     evaluate.add_argument("--json", help="write the raw reports as JSON to this file")
     evaluate.set_defaults(handler=command_eval)
+
+    serve = commands.add_parser("serve", help="serve the approval API over HTTP (needs the server extra)")
+    serve.add_argument("app", help="module:attribute or file.py:attribute of a CliApp")
+    serve.add_argument("--db", default="tenet.sqlite", help="SQLite database (default: %(default)s)")
+    serve.add_argument("--host", default="127.0.0.1", help="interface to bind (default: %(default)s)")
+    serve.add_argument("--port", type=int, default=8080, help="port to bind (default: %(default)s)")
+    serve.add_argument(
+        "--insecure-no-auth",
+        action="store_true",
+        help=f"serve without a bearer token when {TOKEN_ENV} is unset (local development only)",
+    )
+    serve.set_defaults(handler=command_serve)
     return parser
 
 
