@@ -26,9 +26,14 @@ tenet = "tenet_harness.cli:main"
 integrations = ["keyring>=25,<26", "truststore>=0.10,<1"]
 openai = ["langchain-openai>=1.8,<2"]
 anthropic = ["langchain-anthropic>=1.7,<2"]
+server = [
+    "starlette>=0.41,<1",
+    "uvicorn>=0.32,<1",
+]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.27,<1",
     "mypy>=2.4.1",
     "pytest>=8,<10",
     "pytest-cov>=7.1.0",
