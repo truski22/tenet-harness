@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  UV_EXTRAS: --extra integrations --extra openai --extra anthropic
+  UV_EXTRAS: --extra integrations --extra openai --extra anthropic --extra server
 
 jobs:
   pr-hygiene:
@@ -78,6 +78,13 @@ jobs:
         run: |
           uv sync --locked --no-dev
           uv run --no-sync python -c "import tenet_harness, tenet_harness.testing; print(tenet_harness.__name__)"
+      - name: Optional features fail with an install hint, not a traceback
+        run: |
+          set +e
+          TENET_API_TOKEN="$(openssl rand -hex 16)" uv run --no-sync tenet serve examples/echo_agent.py:app 2> err.txt
+          code=$?
+          cat err.txt
+          [ "$code" -eq 2 ] && grep -q "tenet-harness\[server\]" err.txt
 
   build:
     runs-on: ubuntu-latest
