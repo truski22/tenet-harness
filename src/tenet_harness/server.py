@@ -8,6 +8,10 @@
 Routes::
 
     GET  /healthz                         liveness and number of active runs (no auth)
+    POST /v1/runs                         {"text": ..., "agent_id"?, "thread_id"?, "run_id"?} -> 202
+    GET  /v1/runs/{id}                    the run record (status, usage)
+    GET  /v1/runs/{id}/events?after=      the run's events as Server-Sent Events (honours Last-Event-ID)
+    POST /v1/runs/{id}/cancel             ask an active run to stop
     GET  /v1/approvals?status=&run_id=    approval requests, oldest first (arguments already redacted)
     GET  /v1/approvals/{id}               one approval request
     POST /v1/approvals/{id}/approve       {"actor": "alice", "note": "..."} (both optional)
@@ -16,20 +20,26 @@ Routes::
 
 from __future__ import annotations
 
+import asyncio
 import hmac
 import json
-from collections.abc import Awaitable, Callable
-from typing import Any
+import time
+import uuid
+from collections.abc import AsyncIterator
+from typing import Any, TypeVar
 
 from pydantic import BaseModel, Field, ValidationError
 from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
-from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, Response
+from starlette.responses import JSONResponse, StreamingResponse
 from starlette.routing import Route
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .errors import RunRejected
+from .errors import BusyError, RunRejected
+from .events import StoredEvent, UnknownEvent, event_payload
+from .runs import RunRequest
 from .runtime import Runtime
 
 APPROVAL_STATUSES = frozenset({"pending", "approved", "rejected", "expired", "cancelled"})
@@ -38,8 +48,16 @@ _STATUS_FOR_CODE = {
     "APPROVAL_NOT_FOUND": 404,
     "APPROVAL_NOT_PENDING": 409,
     "APPROVAL_STALE": 410,
+    "EMPTY_MESSAGE": 422,
+    "IDEMPOTENCY_CONFLICT": 409,
+    "OTHER_AGENT": 409,
+    "APPROVAL_PENDING": 409,
+    "DAILY_BUDGET_EXCEEDED": 429,
 }
-MAX_BODY_BYTES = 16_384
+MAX_BODY_BYTES = 65_536
+ID_PATTERN = r"^[a-zA-Z0-9_-]{1,80}$"
+
+Body = TypeVar("Body", bound=BaseModel)
 
 
 class Decision(BaseModel):
@@ -49,30 +67,72 @@ class Decision(BaseModel):
     note: str = Field(default="", max_length=1000)
 
 
+class Submission(BaseModel):
+    """Body of ``POST /v1/runs``. Missing ids are generated; ``agent_id`` defaults to the app's agent."""
+
+    text: str = Field(min_length=1, max_length=16000)
+    agent_id: str | None = Field(default=None, pattern=ID_PATTERN)
+    thread_id: str | None = Field(default=None, pattern=ID_PATTERN)
+    run_id: str | None = Field(default=None, pattern=ID_PATTERN)
+
+
+class HttpError(Exception):
+    def __init__(self, status: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status, self.code = status, code
+
+
 def error(status: int, code: str, message: str) -> JSONResponse:
     return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
 
 
-class BearerAuth(BaseHTTPMiddleware):
-    """Constant-time bearer token check for every non-public path."""
+class BearerAuth:
+    """Constant-time bearer token check for every non-public path (plain ASGI, safe for streaming)."""
 
-    def __init__(self, app: Any, token: str) -> None:
-        super().__init__(app)
+    def __init__(self, app: ASGIApp, token: str) -> None:
+        self.app = app
         self._expected = f"Bearer {token}".encode()
 
-    async def dispatch(
-        self, request: Request, call_next: Callable[[Request], Awaitable[Response]]
-    ) -> Response:
-        if request.url.path in PUBLIC_PATHS:
-            return await call_next(request)
-        supplied = request.headers.get("authorization", "").encode()
-        if not hmac.compare_digest(supplied, self._expected):
-            return error(401, "UNAUTHORIZED", "Missing or invalid bearer token.")
-        return await call_next(request)
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["path"] not in PUBLIC_PATHS:
+            supplied = dict(scope["headers"]).get(b"authorization", b"")
+            if not hmac.compare_digest(supplied, self._expected):
+                await error(401, "UNAUTHORIZED", "Missing or invalid bearer token.")(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
 
 
-def create_app(runtime: Runtime, *, token: str | None, allow_unauthenticated: bool = False) -> Starlette:
-    """Build the ASGI app. Serve it with any ASGI server, for example ``uvicorn.run(app)``."""
+async def read_body(request: Request, model: type[Body]) -> Body:
+    body = await request.body()
+    if len(body) > MAX_BODY_BYTES:
+        raise HttpError(413, "BODY_TOO_LARGE", "Request body is too large.")
+    try:
+        return model.model_validate(json.loads(body) if body.strip() else {})
+    except (json.JSONDecodeError, ValidationError) as exc:
+        raise HttpError(422, "INVALID_BODY", str(exc).splitlines()[0]) from exc
+
+
+def sse(event: StoredEvent) -> str:
+    """One Server-Sent Events frame; the sequence number is the event id, so clients can resume."""
+    payload = event.payload if isinstance(event, UnknownEvent) else event_payload(event)
+    return f"id: {event.sequence}\nevent: {event.type}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
+def create_app(
+    runtime: Runtime,
+    *,
+    token: str | None,
+    allow_unauthenticated: bool = False,
+    agent_id: str | None = None,
+    poll_interval: float = 0.1,
+    heartbeat: float = 15.0,
+) -> Starlette:
+    """Build the ASGI app. Serve it with any ASGI server, for example ``uvicorn.run(app)``.
+
+    ``agent_id`` is used for submitted runs that name none. An event stream polls the store every
+    ``poll_interval`` seconds, sends a comment line every ``heartbeat`` seconds so proxies keep it open, and
+    closes once the run is no longer active and every event has been sent.
+    """
     if not token and not allow_unauthenticated:
         raise ValueError(
             "An API token is required; pass allow_unauthenticated=True only for local development."
@@ -80,8 +140,74 @@ def create_app(runtime: Runtime, *, token: str | None, allow_unauthenticated: bo
     if token is not None and len(token) < 16:
         raise ValueError("The API token must be at least 16 characters.")
 
+    def run_record(run_id: str) -> dict[str, Any]:
+        record = runtime.store.run(run_id)
+        if record is None:
+            raise HttpError(404, "RUN_NOT_FOUND", "No such run.")
+        return record
+
     def healthz(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok", "active_runs": len(runtime.active_run_ids)})
+
+    async def submit_run(request: Request) -> JSONResponse:
+        body = await read_body(request, Submission)
+        agent = body.agent_id or agent_id
+        if agent is None:
+            raise HttpError(422, "INVALID_BODY", "agent_id is required: this server has no default agent.")
+        if agent not in runtime.registry.agents:
+            raise HttpError(404, "UNKNOWN_AGENT", f"No agent {agent!r}.")
+        run = RunRequest(
+            run_id=body.run_id or f"r-{uuid.uuid4().hex[:12]}",
+            thread_id=body.thread_id or f"t-{uuid.uuid4().hex[:12]}",
+            agent_id=agent,
+            text=body.text,
+        )
+        existed = runtime.store.run(run.run_id) is not None
+        try:
+            record = await run_in_threadpool(runtime.submit, run)
+        except BusyError as exc:
+            raise HttpError(429, exc.code, str(exc)) from exc
+        record["events_url"] = f"/v1/runs/{run.run_id}/events"
+        return JSONResponse(record, status_code=200 if existed else 202)
+
+    def get_run(request: Request) -> JSONResponse:
+        return JSONResponse(run_record(request.path_params["run_id"]))
+
+    def cancel_run(request: Request) -> JSONResponse:
+        run_id = request.path_params["run_id"]
+        run_record(run_id)
+        active = run_id in runtime.active_run_ids
+        runtime.cancel(run_id)
+        return JSONResponse({"run_id": run_id, "cancelling": active}, status_code=202 if active else 200)
+
+    async def stream_events(request: Request) -> StreamingResponse:
+        run_id = request.path_params["run_id"]
+        await run_in_threadpool(run_record, run_id)
+        cursor = request.headers.get("last-event-id") or request.query_params.get("after") or "0"
+        if not cursor.isdigit():
+            raise HttpError(400, "INVALID_CURSOR", "after / Last-Event-ID must be a sequence number.")
+
+        async def frames() -> AsyncIterator[str]:
+            after, quiet_since = int(cursor), time.monotonic()
+            yield "retry: 2000\n\n"
+            while not await request.is_disconnected():
+                active = run_id in runtime.active_run_ids
+                page = await run_in_threadpool(runtime.events, run_id, after)
+                for event in page:
+                    after = event.sequence
+                    yield sse(event)
+                if page:
+                    quiet_since = time.monotonic()
+                    continue
+                if not active:
+                    return  # the run was already inactive before this empty read: nothing more will come
+                if time.monotonic() - quiet_since >= heartbeat:
+                    quiet_since = time.monotonic()
+                    yield ": keep-alive\n\n"
+                await asyncio.sleep(poll_interval)
+
+        headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        return StreamingResponse(frames(), media_type="text/event-stream", headers=headers)
 
     def list_approvals(request: Request) -> JSONResponse:
         status = request.query_params.get("status") or None
@@ -100,29 +226,36 @@ def create_app(runtime: Runtime, *, token: str | None, allow_unauthenticated: bo
         action = request.path_params["action"]
         if action not in ("approve", "reject"):
             return error(404, "NOT_FOUND", "Unknown action; use approve or reject.")
-        body = await request.body()
-        if len(body) > MAX_BODY_BYTES:
-            return error(413, "BODY_TOO_LARGE", "Request body is too large.")
-        try:
-            decision = Decision.model_validate(json.loads(body) if body.strip() else {})
-        except (json.JSONDecodeError, ValidationError) as exc:
-            return error(422, "INVALID_BODY", str(exc).splitlines()[0])
-        approve = action == "approve"
-        try:
-            record = runtime.resolve_approval(
-                request.path_params["approval_id"], approve, actor=decision.actor, note=decision.note
-            )
-        except RunRejected as exc:
-            return error(_STATUS_FOR_CODE.get(exc.code, 409), exc.code, str(exc))
+        decision = await read_body(request, Decision)
+        record = await run_in_threadpool(
+            runtime.resolve_approval,
+            request.path_params["approval_id"],
+            action == "approve",
+            decision.actor,
+            decision.note,
+        )
         return JSONResponse(record)
+
+    async def http_error(request: Request, exc: Exception) -> JSONResponse:
+        assert isinstance(exc, HttpError)
+        return error(exc.status, exc.code, str(exc))
+
+    async def rejected(request: Request, exc: Exception) -> JSONResponse:
+        assert isinstance(exc, RunRejected)
+        return error(_STATUS_FOR_CODE.get(exc.code, 409), exc.code, str(exc))
 
     middleware = [Middleware(BearerAuth, token=token)] if token else []
     return Starlette(
         routes=[
             Route("/healthz", healthz, methods=["GET"]),
+            Route("/v1/runs", submit_run, methods=["POST"]),
+            Route("/v1/runs/{run_id}", get_run, methods=["GET"]),
+            Route("/v1/runs/{run_id}/events", stream_events, methods=["GET"]),
+            Route("/v1/runs/{run_id}/cancel", cancel_run, methods=["POST"]),
             Route("/v1/approvals", list_approvals, methods=["GET"]),
             Route("/v1/approvals/{approval_id}", get_approval, methods=["GET"]),
             Route("/v1/approvals/{approval_id}/{action:str}", decide, methods=["POST"]),
         ],
         middleware=middleware,
+        exception_handlers={HttpError: http_error, RunRejected: rejected},
     )

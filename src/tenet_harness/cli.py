@@ -341,8 +341,10 @@ def command_serve(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
     app = load_app(args.app)
     runtime = app.runtime(Store(Path(args.db)))
     try:
-        asgi = create_app(runtime, token=token, allow_unauthenticated=args.insecure_no_auth)
-        out.write(f"serving approvals for {args.db} on http://{args.host}:{args.port}\n")
+        asgi = create_app(
+            runtime, token=token, allow_unauthenticated=args.insecure_no_auth, agent_id=app.agent_id
+        )
+        out.write(f"serving {args.db} on http://{args.host}:{args.port}\n")
         out.flush()
         _serve_forever(asgi, args.host, args.port)
     except ValueError as exc:
@@ -392,7 +394,7 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--json", help="write the raw reports as JSON to this file")
     evaluate.set_defaults(handler=command_eval)
 
-    serve = commands.add_parser("serve", help="serve the approval API over HTTP (needs the server extra)")
+    serve = commands.add_parser("serve", help="serve runs and approvals over HTTP (needs the server extra)")
     serve.add_argument("app", help="module:attribute or file.py:attribute of a CliApp")
     serve.add_argument("--db", default="tenet.sqlite", help="SQLite database (default: %(default)s)")
     serve.add_argument("--host", default="127.0.0.1", help="interface to bind (default: %(default)s)")
