@@ -122,7 +122,7 @@ def test_an_empty_body_uses_the_default_actor(site):
         ("/v1/approvals/missing/approve", {"content": b"{not json"}, 422, "INVALID_BODY"),
         ("/v1/approvals/missing/approve", {"json": {"actor": "a b"}}, 422, "INVALID_BODY"),
         ("/v1/approvals/missing/approve", {"json": {"note": "x" * 1001}}, 422, "INVALID_BODY"),
-        ("/v1/approvals/missing/approve", {"content": b" " * 20_000}, 413, "BODY_TOO_LARGE"),
+        ("/v1/approvals/missing/approve", {"content": b" " * 70_000}, 413, "BODY_TOO_LARGE"),
     ],
 )
 def test_errors_are_json_with_stable_codes(site, path, kwargs, status, code):
