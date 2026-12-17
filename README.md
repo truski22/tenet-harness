@@ -111,6 +111,34 @@ tenet serve app.py:app --db tenet.sqlite                   # HTTP API, see below
 `turns`, `expect`, `category`, `critical`), prints the single-provider report or the cross-provider matrix, and exits
 `1` when any provider fails a critical case, so it can gate a CI job. Usage errors exit `2`.
 
+## MCP tools
+
+`pip install tenet-harness[mcp]` lets an agent use the tools of any
+[Model Context Protocol](https://modelcontextprotocol.io) server. Each server tool becomes a `Tool` in a `Toolset`:
+
+```python
+from tenet_harness.mcp import McpClient
+
+with McpClient.stdio("uvx", ["mcp-server-time"], name="time") as time_server:   # or McpClient.http(url)
+    clock = time_server.toolset("time", "Current time and timezone conversion.", effect=Effect.READ)
+    registry.register(AgentDefinition("assistant", "Assistant", "...", (clock,), context))
+    runtime = Runtime(registry, provider, store)
+    ...
+```
+
+- The client keeps one session open on a background thread, so the synchronous runtime can call it from any run.
+  Every call is bounded by the client's `timeout` and by the run's own deadline; cancellation is checked first.
+- Arguments are validated against the server's JSON schema (top-level types, required keys, `additionalProperties`)
+  before the call, and the model is shown that schema unchanged.
+- Results map to `ToolResult`: `structuredContent` becomes `data`, text becomes `message`, images and resources are
+  described in the message, and `isError` results become tool errors.
+- `include=[...]` / `exclude=[...]` pick tools by their server name (an unknown name in `include` fails at start-up),
+  `prefix=` avoids collisions, and names are sanitised to what models accept.
+- Every tool gets one `effect`, `WRITE` by default: side effects of a remote tool are unknown, so it is never
+  replayed after an interruption and policies can ask for approval. Pass `effect=Effect.READ` for a server you know
+  is read-only.
+- `memory_transport(server)` runs a `FastMCP` server in-process, for tests and embedded servers.
+
 ## HTTP API
 
 `pip install tenet-harness[server]` adds a small HTTP API: submit runs, follow them live as Server-Sent Events, and
@@ -187,6 +215,7 @@ tenet_harness/
   testing.py    FakeProvider, InMemoryStore
   cli.py        the `tenet` command: run · events · eval · serve
   server.py     HTTP API: runs, SSE event streams, approvals (optional `server` extra)
+  mcp/          MCP client: an MCP server's tools as a Toolset (optional `mcp` extra)
 ```
 
 Security model and its limits: [docs/threat-model.md](docs/threat-model.md).
@@ -209,7 +238,7 @@ Done and still open, in order:
 3. ~~Provider adapters (Anthropic, OpenAI-compatible), provider capabilities, cross-provider eval report~~ (done)
 4. ~~Typed run events, `mypy --strict`~~ (done)
 5. ~~Durable approvals that survive a restart; HTTP API with approval endpoints and SSE run streaming~~ (done)
-6. MCP client / server adapters
+6. MCP client (done: tools as a `Toolset`); effect mapping from tool annotations; MCP server adapter
 7. OpenTelemetry traces and metrics
 8. Postgres store, container image, Helm chart
 

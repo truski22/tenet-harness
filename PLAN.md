@@ -15,7 +15,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
 - [x] Day 7 — `tenet` CLI: `run`, `eval`, `events <run_id>`
 - [x] Day 8 — HTTP server (optional extra): approval endpoints — list, approve, reject
 - [x] Day 9 — HTTP server: submit runs and stream run events (SSE)
-- [ ] Day 10 — MCP client: load an MCP server's tools as a `Toolset`
+- [x] Day 10 — MCP client: load an MCP server's tools as a `Toolset`
 - [ ] Day 11 — MCP client: effect mapping, external marking, tests against an in-process fake server
 - [ ] Day 12 — MCP server: expose a `Toolset` as an MCP server
 - [ ] Day 13 — OpenTelemetry traces for runs, model calls and tool calls (optional extra)
