@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  UV_EXTRAS: --extra integrations --extra openai --extra anthropic --extra server
+  UV_EXTRAS: --extra integrations --extra openai --extra anthropic --extra server --extra mcp
 
 jobs:
   pr-hygiene:
@@ -84,7 +84,11 @@ jobs:
           TENET_API_TOKEN="$(openssl rand -hex 16)" uv run --no-sync tenet serve examples/echo_agent.py:app 2> err.txt
           code=$?
           cat err.txt
-          [ "$code" -eq 2 ] && grep -q "tenet-harness\[server\]" err.txt
+          [ "$code" -eq 2 ] && grep -q "tenet-harness\[server\]" err.txt || exit 1
+          uv run --no-sync python -c "import tenet_harness.mcp" 2> err.txt
+          code=$?
+          tail -1 err.txt
+          [ "$code" -eq 1 ] && grep -q "tenet-harness\[mcp\]" err.txt || exit 1
 
   build:
     runs-on: ubuntu-latest
