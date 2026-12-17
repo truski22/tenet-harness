@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 uv lock --check
-uv sync --locked --extra integrations --extra openai --extra anthropic --extra server
+uv sync --locked --extra integrations --extra openai --extra anthropic --extra server --extra mcp
 uv run ruff check src tests examples scripts
 uv run ruff format --check src tests examples scripts
 uv run mypy src
