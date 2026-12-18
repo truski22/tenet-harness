@@ -3,6 +3,7 @@ import threading
 import time
 from pathlib import Path
 
+import mcp_notes_server
 import pytest
 import uvicorn
 from langchain_core.messages import AIMessage, SystemMessage
@@ -18,8 +19,6 @@ from tenet_harness.runs import RunContext
 from tenet_harness.testing import FakeProvider
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-sys.path.insert(0, str(FIXTURES))
-import mcp_notes_server  # noqa: E402  # the fixture directory is only importable after the path insert above
 
 
 def context(seconds=5.0, cancelled=False):
