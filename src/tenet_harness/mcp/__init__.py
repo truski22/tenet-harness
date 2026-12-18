@@ -6,7 +6,7 @@
 """
 
 try:
-    from .client import McpClient, McpError, memory_transport, schema_model
+    from .client import McpClient, McpError, effect_from_annotations, memory_transport, schema_model
 except ModuleNotFoundError as exc:  # pragma: no cover - exercised by the minimal-install CI job
     if (exc.name or "").partition(".")[0] != "mcp":
         raise
@@ -14,4 +14,4 @@ except ModuleNotFoundError as exc:  # pragma: no cover - exercised by the minima
         "tenet_harness.mcp needs the mcp extra: pip install 'tenet-harness[mcp]'", name=exc.name
     ) from exc
 
-__all__ = ["McpClient", "McpError", "memory_transport", "schema_model"]
+__all__ = ["McpClient", "McpError", "effect_from_annotations", "memory_transport", "schema_model"]
