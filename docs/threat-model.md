@@ -32,6 +32,7 @@ running agents with tools; the model provider and the tools' backends are treate
 | T7 | Two callers approve the same request, or approve after it expired | Atomic single resolution in the store; expired and cancelled requests cannot be approved; a request suspended by a restart cannot be approved after `approval_ttl` | None known |
 | T8 | A run starves others (resource exhaustion) | `max_concurrent_runs`, one run per conversation, shared `ModelGate`, run and model timeouts | The in-process runtime does not isolate tenants. See below |
 | T9 | Policy is weakened by accident | Policy is a reviewed file; first-match semantics are explicit; the external-write baseline needs an explicit `allow` rule to lift | The policy file is trusted. Protect it like code |
+| T10 | **An MCP server misdescribes its tools**: a write tool annotated `readOnlyHint`, or instructions hidden in tool descriptions or results | MCP toolsets are `external` by default (results wrapped as `untrusted_data`, non-read tools need approval). Annotations can only make an effect stricter unless the toolset is built with `trust_annotations=True`; `effects={...}` overrides them per tool. Arguments are validated against the server's schema; calls are bounded by the run deadline | Tool descriptions reach the model as written: a hostile server can still try to steer the model through them, and the approval step is again the safeguard. Only connect servers you would install as code |
 
 ## Not covered (by design)
 
