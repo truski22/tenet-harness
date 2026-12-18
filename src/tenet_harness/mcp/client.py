@@ -23,7 +23,7 @@ import asyncio
 import re
 import threading
 import time
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -117,6 +117,21 @@ def schema_model(name: str, schema: dict[str, Any]) -> type[BaseModel]:
     model.model_rebuild(force=True)
     model.mcp_schema = {"type": "object", "properties": {}, **schema}
     return model
+
+
+def effect_from_annotations(annotations: types.ToolAnnotations | None, *, trusted: bool = False) -> Effect:
+    """The :class:`Effect` an MCP tool's annotations imply, read the way the MCP specification defines them.
+
+    No annotations: ``WRITE`` (unknown side effects). ``readOnlyHint``: ``READ``, but only when the server
+    is ``trusted``; annotations are claims made by the server, so by default they may make an effect
+    stricter, never looser. Otherwise ``destructiveHint`` (``true`` unless the server says ``false``)
+    gives ``DESTRUCTIVE`` or ``WRITE``.
+    """
+    if annotations is None:
+        return Effect.WRITE
+    if annotations.readOnlyHint:
+        return Effect.READ if trusted else Effect.WRITE
+    return Effect.WRITE if annotations.destructiveHint is False else Effect.DESTRUCTIVE
 
 
 def _arguments(args: BaseModel) -> dict[str, Any]:
@@ -322,28 +337,48 @@ class McpClient:
         include: Iterable[str] | None = None,
         exclude: Iterable[str] = (),
         prefix: str = "",
-        effect: Effect = Effect.WRITE,
+        effect: Effect | None = None,
+        effects: Mapping[str, Effect] | None = None,
+        trust_annotations: bool = False,
+        external: bool = True,
         always_on: bool = False,
         instructions: str = "",
         keywords: tuple[str, ...] = (),
         examples: tuple[str, ...] = (),
+        max_result_chars: int = 4000,
     ) -> Toolset:
         """The server's tools as a :class:`Toolset` (connects if needed).
 
         ``include`` / ``exclude`` filter by the server's tool names; an unknown name in ``include``
-        is an error, so a renamed tool fails at start-up rather than silently disappearing. Every
-        tool gets ``effect``: the default, ``WRITE``, is the cautious choice for tools whose side
-        effects are not known (they are never replayed after an interruption and policies can
-        require approval for them).
+        or ``effects`` is an error, so a renamed tool fails at start-up rather than silently
+        disappearing or losing its override.
+
+        Each tool's effect is, in order: ``effects[name]``, else ``effect`` for every tool, else what
+        its annotations imply (:func:`effect_from_annotations`, with ``trust_annotations``).
+
+        ``external`` (the default) marks the server as outside this process: results reach the model
+        wrapped as untrusted data, and the baseline policy asks a person before any non-read tool
+        runs. Pass ``external=False`` only for a server you run and trust like your own code.
         """
         offered = self.list_tools()
         names = {t.name for t in offered}
         wanted = set(include) if include is not None else names
         if missing := wanted - names:
             raise McpError(f"MCP server {self.name!r} has no tool(s) {sorted(missing)}.")
+        overrides = dict(effects or {})
+        if unknown := set(overrides) - names:
+            raise McpError(f"MCP server {self.name!r} has no tool(s) {sorted(unknown)} to set an effect for.")
         skipped = set(exclude)
+
+        def effect_of(spec: types.Tool) -> Effect:
+            if spec.name in overrides:
+                return overrides[spec.name]
+            if effect is not None:
+                return effect
+            return effect_from_annotations(spec.annotations, trusted=trust_annotations)
+
         tools = tuple(
-            self.tool(t, prefix=prefix, effect=effect)
+            self.tool(t, prefix=prefix, effect=effect_of(t))
             for t in offered
             if t.name in wanted and t.name not in skipped
         )
@@ -359,8 +394,10 @@ class McpClient:
             summary,
             tools,
             always_on=always_on,
+            external=external,
             instructions=instructions,
             keywords=keywords,
             examples=examples,
+            max_result_chars=max_result_chars,
             available=lambda: self._session is not None,
         )
