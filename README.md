@@ -17,7 +17,7 @@ toolkit. Python, built on LangGraph.
 | Concurrency | `max_concurrent_runs` (one active run per conversation) and a shared `ModelGate` that limits simultaneous model calls; `Runtime.exclusive()` for safe model switches |
 | Context control | Per-turn toolset routing (keyword and embedding routers), history trimming to a token budget, `use_toolset` meta-tool for on-demand tools |
 | Governance | Policy-as-code (YAML, first match wins, external writes need approval by default), human approval checkpoints, loop and failure detection, per-run and per-day token budgets, append-only audit log with secret redaction. See [docs/governance.md](docs/governance.md) |
-| Untrusted data | Toolsets marked `external` wrap results as `untrusted_data`; the registry rejects non-read tools on external toolsets |
+| Untrusted data | Toolsets marked `external` wrap results as `untrusted_data`, and their write or destructive tools need human approval under the baseline policy |
 | Durability | `RunStore` protocol (SQLite and in-memory implementations), replayable events by sequence number, LangGraph checkpoints, idempotent run IDs, interrupted-run recovery |
 | Operations | `tenet` CLI (run, replay, evaluate) and an optional token-protected HTTP API for submitting runs, streaming their events (SSE) and deciding approvals |
 | Evaluation | Rule-based scoring (no LLM judge), pass@1 with Wilson intervals, pass^k reliability, critical-failure gate, baseline comparison, cross-provider reports |
@@ -120,7 +120,7 @@ tenet serve app.py:app --db tenet.sqlite                   # HTTP API, see below
 from tenet_harness.mcp import McpClient
 
 with McpClient.stdio("uvx", ["mcp-server-time"], name="time") as time_server:   # or McpClient.http(url)
-    clock = time_server.toolset("time", "Current time and timezone conversion.", effect=Effect.READ)
+    clock = time_server.toolset("time", "Current time and timezone conversion.", trust_annotations=True)
     registry.register(AgentDefinition("assistant", "Assistant", "...", (clock,), context))
     runtime = Runtime(registry, provider, store)
     ...
@@ -134,9 +134,12 @@ with McpClient.stdio("uvx", ["mcp-server-time"], name="time") as time_server:   
   described in the message, and `isError` results become tool errors.
 - `include=[...]` / `exclude=[...]` pick tools by their server name (an unknown name in `include` fails at start-up),
   `prefix=` avoids collisions, and names are sanitised to what models accept.
-- Every tool gets one `effect`, `WRITE` by default: side effects of a remote tool are unknown, so it is never
-  replayed after an interruption and policies can ask for approval. Pass `effect=Effect.READ` for a server you know
-  is read-only.
+- Each tool's effect comes from, in order: `effects={"name": Effect...}`, then `effect=` for every tool, then the
+  tool's MCP annotations: no annotations is `WRITE`, `readOnlyHint` is `READ`, otherwise `destructiveHint` (true
+  unless the server says false) gives `DESTRUCTIVE` or `WRITE`. Annotations are the server's claims, so by default
+  they can only make an effect stricter: `readOnlyHint` is honoured only with `trust_annotations=True`.
+- MCP toolsets are `external` by default: results reach the model as `untrusted_data`, and under the baseline policy
+  every non-read tool waits for a person. Pass `external=False` only for a server you trust like your own code.
 - `memory_transport(server)` runs a `FastMCP` server in-process, for tests and embedded servers.
 
 ## HTTP API
@@ -238,7 +241,7 @@ Done and still open, in order:
 3. ~~Provider adapters (Anthropic, OpenAI-compatible), provider capabilities, cross-provider eval report~~ (done)
 4. ~~Typed run events, `mypy --strict`~~ (done)
 5. ~~Durable approvals that survive a restart; HTTP API with approval endpoints and SSE run streaming~~ (done)
-6. MCP client (done: tools as a `Toolset`); effect mapping from tool annotations; MCP server adapter
+6. ~~MCP client: tools as a `Toolset`, effects from annotations, external by default~~ (done); MCP server adapter
 7. OpenTelemetry traces and metrics
 8. Postgres store, container image, Helm chart
 
