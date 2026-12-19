@@ -104,6 +104,7 @@ tenet run app.py:app "..." --approvals reject --json       # never prompt; event
 tenet events r-1a2b3c --db tenet.sqlite --after 10         # replay a stored run
 tenet eval suite.yaml --app ollama.py:app --app claude.py:app --repeat 5 --markdown report.md
 tenet serve app.py:app --db tenet.sqlite                   # HTTP API, see below
+tenet mcp app.py:app                                       # the agent's tools for MCP clients (stdio)
 ```
 
 `run` prompts before any tool the policy sends for approval (`--approvals ask|approve|reject`) and exits `0`
@@ -141,6 +142,24 @@ with McpClient.stdio("uvx", ["mcp-server-time"], name="time") as time_server:   
 - MCP toolsets are `external` by default: results reach the model as `untrusted_data`, and under the baseline policy
   every non-read tool waits for a person. Pass `external=False` only for a server you trust like your own code.
 - `memory_transport(server)` runs a `FastMCP` server in-process, for tests and embedded servers.
+
+### Offering your tools to MCP clients
+
+The other direction: `toolset_server(toolsets, policy=..., approver=...)` returns an MCP server, so Claude Desktop, an
+IDE or another agent can call your tools. `tenet mcp app.py:app` serves an app's agent over stdio, for example in a
+desktop client's configuration:
+
+```json
+{"mcpServers": {"tickets": {"command": "tenet", "args": ["mcp", "/path/to/app.py:app"]}}}
+```
+
+Calls get the same governance as inside a run: the tool's pydantic schema validates the arguments, the policy (the
+app's `runtime_options["policy"]`, else the baseline) allows, denies or asks for approval, and results are bounded to
+the toolset's `max_result_chars`. Failures, refusals and invalid arguments come back as MCP tool errors; unexpected
+exceptions never leak their message. A call that needs approval runs only if an `approver(ApprovalQuery) -> bool`
+says yes (it sees redacted arguments); without one it is refused, because an MCP client cannot be assumed to show the
+request to a person. Tools carry truthful annotations (`readOnlyHint`, `destructiveHint`, `openWorldHint` for
+external toolsets), and toolsets whose `available()` is false are not offered.
 
 ## HTTP API
 
@@ -216,9 +235,9 @@ tenet_harness/
   evaluation/   scoring · stats · report · suite (runner) · matrix (cross-provider comparison)
   integrations/ Integration protocol, secrets
   testing.py    FakeProvider, InMemoryStore
-  cli.py        the `tenet` command: run · events · eval · serve
+  cli.py        the `tenet` command: run · events · eval · serve · mcp
   server.py     HTTP API: runs, SSE event streams, approvals (optional `server` extra)
-  mcp/          MCP client: an MCP server's tools as a Toolset (optional `mcp` extra)
+  mcp/          client (an MCP server's tools as a Toolset) · server (toolsets for MCP clients); `mcp` extra
 ```
 
 Security model and its limits: [docs/threat-model.md](docs/threat-model.md).
@@ -241,7 +260,7 @@ Done and still open, in order:
 3. ~~Provider adapters (Anthropic, OpenAI-compatible), provider capabilities, cross-provider eval report~~ (done)
 4. ~~Typed run events, `mypy --strict`~~ (done)
 5. ~~Durable approvals that survive a restart; HTTP API with approval endpoints and SSE run streaming~~ (done)
-6. ~~MCP client: tools as a `Toolset`, effects from annotations, external by default~~ (done); MCP server adapter
+6. ~~MCP client (tools as a `Toolset`, effects from annotations, external by default) and MCP server~~ (done)
 7. OpenTelemetry traces and metrics
 8. Postgres store, container image, Helm chart
 
