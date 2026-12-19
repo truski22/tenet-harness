@@ -7,6 +7,7 @@ An *app* tells the CLI which agents and model to use. Point at it with ``module:
     tenet events --db tenet.sqlite r-1a2b3c
     tenet eval suite.yaml --app ollama.py:app --app claude.py:app --markdown report.md
     TENET_API_TOKEN=... tenet serve examples/approval_agent.py:app --port 8080
+    tenet mcp examples/echo_agent.py:app            # the agent's tools for MCP clients, over stdio
 """
 
 from __future__ import annotations
@@ -354,6 +355,28 @@ def command_serve(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
     return EXIT_OK
 
 
+def command_mcp(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
+    try:
+        import anyio
+
+        from .mcp import serve_stdio, toolset_server
+    except ImportError as exc:
+        raise CliError("Serving MCP needs the mcp extra: pip install 'tenet-harness[mcp]'.") from exc
+    app = load_app(args.app)
+    agent_id = args.agent or app.agent_id
+    if agent_id not in app.registry.agents:
+        raise CliError(f"No agent {agent_id!r} in {args.app}.")
+    agent = app.registry.get(agent_id)
+    server = toolset_server(
+        agent.toolsets,
+        name=args.name or agent.id,
+        instructions=agent.description,
+        policy=app.runtime_options.get("policy"),
+    )
+    anyio.run(serve_stdio, server)
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="tenet", description="Run, inspect and evaluate tenet-harness agents."
@@ -405,6 +428,14 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"serve without a bearer token when {TOKEN_ENV} is unset (local development only)",
     )
     serve.set_defaults(handler=command_serve)
+
+    mcp = commands.add_parser(
+        "mcp", help="offer an agent's tools to MCP clients over stdio (needs the mcp extra)"
+    )
+    mcp.add_argument("app", help="module:attribute or file.py:attribute of a CliApp")
+    mcp.add_argument("--agent", help="agent whose toolsets to offer (default: the app's agent)")
+    mcp.add_argument("--name", help="server name shown to clients (default: the agent id)")
+    mcp.set_defaults(handler=command_mcp)
     return parser
 
 
