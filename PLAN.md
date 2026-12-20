@@ -18,7 +18,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
 - [x] Day 10 — MCP client: load an MCP server's tools as a `Toolset`
 - [x] Day 11 — MCP client: effect mapping, external marking, tests against an in-process fake server
 - [x] Day 12 — MCP server: expose a `Toolset` as an MCP server
-- [ ] Day 13 — OpenTelemetry traces for runs, model calls and tool calls (optional extra)
+- [x] Day 13 — OpenTelemetry traces for runs, model calls and tool calls (optional extra)
 - [ ] Day 14 — OpenTelemetry metrics: tokens, latency, tool outcomes
 - [ ] Day 15 — Postgres `RunStore` (optional extra)
 - [ ] Day 16 — Store contract suite runs on in-memory, SQLite and Postgres; Postgres service in CI

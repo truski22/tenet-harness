@@ -203,6 +203,32 @@ restart); `429 BUSY` (capacity or conversation in use) and `DAILY_BUDGET_EXCEEDE
 input. A decision resumes a waiting run, or a run suspended by a restart, exactly like `Runtime.resolve_approval`.
 Bind to localhost or put the server behind TLS.
 
+## Tracing
+
+Pass a `tracer` to the runtime to see every run as a trace. `pip install tenet-harness[otel]` adds the
+OpenTelemetry adapter (it needs only the OpenTelemetry API; configure the SDK and exporter as usual):
+
+```python
+from tenet_harness.otel import OpenTelemetryTracer
+
+runtime = Runtime(registry, provider, store, tracer=OpenTelemetryTracer())   # global provider, or tracer_provider=
+```
+
+Each run is one trace: an `invoke_agent <agent>` span with a `chat <model>` child per model call and an
+`execute_tool <tool>` child per tool call, nested explicitly even when the graph moves work across threads.
+
+| Span | Attributes |
+| --- | --- |
+| `invoke_agent` | `tenet.run.id`, `tenet.thread.id`, `gen_ai.agent.id`, `tenet.run.resumed`, `tenet.run.status` (`completed`, `failed`, `cancelled`, `suspended`), `tenet.run.stop_reason`, `gen_ai.usage.input_tokens` / `output_tokens`, `tenet.model.calls` |
+| `chat` | `gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens` / `output_tokens`, `gen_ai.response.finish_reasons`, `tenet.model.tool_calls` |
+| `execute_tool` | `gen_ai.tool.name`, `gen_ai.tool.call.id`, `tenet.toolset.id`, `tenet.toolset.external`, `tenet.tool.effect`, `tenet.policy.decision` (`allow`, `deny`, `require_approval`, `not_permitted`, `loop_blocked`), `tenet.policy.rule_id`, `tenet.approval.status`, `tenet.tool.status`, `tenet.tool.resumed` |
+
+Names follow the OpenTelemetry GenAI semantic conventions where they exist. Spans never carry prompts, replies, tool
+arguments or exception messages (only exception types), so traces are safe to ship to a shared backend. Failed
+runs and failed or refused tool calls get an error status; a run suspended for approval or cancelled does not. Any
+other backend can implement the two-method `Tracer` / `Span` protocols in `tenet_harness.telemetry`; the default
+`NoopTracer` records nothing.
+
 ## Evaluating across providers
 
 Write the suite once as `EvalCase`s, give `run_suite` a function that drives your agent through one case and
@@ -234,6 +260,7 @@ tenet_harness/
   storage/      RunStore protocol · SQLite implementation
   evaluation/   scoring · stats · report · suite (runner) · matrix (cross-provider comparison)
   integrations/ Integration protocol, secrets
+  telemetry.py  Tracer / Span protocols, NoopTracer · otel.py: OpenTelemetry adapter (optional `otel` extra)
   testing.py    FakeProvider, InMemoryStore
   cli.py        the `tenet` command: run · events · eval · serve · mcp
   server.py     HTTP API: runs, SSE event streams, approvals (optional `server` extra)
@@ -261,7 +288,7 @@ Done and still open, in order:
 4. ~~Typed run events, `mypy --strict`~~ (done)
 5. ~~Durable approvals that survive a restart; HTTP API with approval endpoints and SSE run streaming~~ (done)
 6. ~~MCP client (tools as a `Toolset`, effects from annotations, external by default) and MCP server~~ (done)
-7. OpenTelemetry traces and metrics
+7. OpenTelemetry traces (done); metrics
 8. Postgres store, container image, Helm chart
 
 ## License
