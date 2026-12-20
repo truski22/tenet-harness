@@ -9,6 +9,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from .errors import Cancelled
+from .telemetry import NOOP_TRACER, Span, Tracer
 
 TERMINAL = frozenset({"completed", "failed", "cancelled", "interrupted"})
 
@@ -63,6 +64,8 @@ class RunContext:
     allowed_reminders: set[str] = field(default_factory=set)
     tool_call_id: str = ""
     successful_tools: set[str] = field(default_factory=set)
+    tracer: Tracer = NOOP_TRACER
+    span: Span | None = None  # the run's span: parent of its model and tool spans
 
     def check(self) -> None:
         if self.cancel.is_set():

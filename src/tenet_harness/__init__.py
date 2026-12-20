@@ -26,6 +26,7 @@ from .routing import CombinedRouter, EmbeddingRouter, KeywordRouter, Router
 from .runs import RunContext, RunEvent, RunRequest
 from .runtime import Budget, LoopPolicy, Runtime
 from .storage import Store
+from .telemetry import NoopTracer, Span, Tracer
 from .tools import Effect, Tool, ToolResult, Toolset
 
 __version__ = "0.1.0"
@@ -47,6 +48,7 @@ __all__ = [
     "LoopDetected",
     "LoopPolicy",
     "Messages",
+    "NoopTracer",
     "OllamaProvider",
     "OpenAICompatibleProvider",
     "Policy",
@@ -60,12 +62,14 @@ __all__ = [
     "RunRejected",
     "RunRequest",
     "Runtime",
+    "Span",
     "Store",
     "StoredEvent",
     "Tool",
     "ToolError",
     "ToolResult",
     "Toolset",
+    "Tracer",
     "TypedRunEvent",
     "UnknownEvent",
     "capabilities_of",
