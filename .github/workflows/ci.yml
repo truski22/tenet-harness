@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  UV_EXTRAS: --extra integrations --extra openai --extra anthropic --extra server --extra mcp
+  UV_EXTRAS: --extra integrations --extra openai --extra anthropic --extra server --extra mcp --extra otel
 
 jobs:
   pr-hygiene:
@@ -89,6 +89,10 @@ jobs:
           code=$?
           tail -1 err.txt
           [ "$code" -eq 1 ] && grep -q "tenet-harness\[mcp\]" err.txt || exit 1
+          uv run --no-sync python -c "import tenet_harness.otel" 2> err.txt
+          code=$?
+          tail -1 err.txt
+          [ "$code" -eq 1 ] && grep -q "tenet-harness\[otel\]" err.txt || exit 1
 
   build:
     runs-on: ubuntu-latest
