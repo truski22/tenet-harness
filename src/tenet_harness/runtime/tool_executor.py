@@ -11,6 +11,7 @@ from ..agents import META_TOOL
 from ..errors import Cancelled, ToolError
 from ..policy import Decision
 from ..runs import RunContext
+from ..telemetry import NOOP_SPAN, Span, SpanContext
 from ..tools import Tool, ToolResult, Toolset
 from .approvals import APPROVED
 from .binding import ToolsetBinder
@@ -101,14 +102,17 @@ class ToolExecutor:
             emit("tool_start", name=call["name"])
             source = self.owner.get(call["name"])
             executed_args = None
-            if call["name"] == META_TOOL:
-                result = self.binder.activate(call["args"])
-            elif call["name"] not in self.binder.binding.tools:
-                result = ToolResult(status="error", message="Tool is not permitted for this agent.")
-            else:
-                result, executed_args = self._call(
-                    self.binder.binding.tools[call["name"]], source, call["args"]
-                )
+            with self._span(call, source) as span:
+                if call["name"] == META_TOOL:
+                    result = self.binder.activate(call["args"])
+                elif call["name"] not in self.binder.binding.tools:
+                    result = ToolResult(status="error", message="Tool is not permitted for this agent.")
+                    span.set_attribute("tenet.policy.decision", "not_permitted")
+                else:
+                    tool = self.binder.binding.tools[call["name"]]
+                    span.set_attribute("tenet.tool.effect", tool.effect.value)
+                    result, executed_args = self._call(tool, source, call["args"], span)
+                self._finish(span, result)
             message = self._message(call, source, result)
             if executed_args is not None and self.loops:
                 self.loops.record(call["name"], executed_args, result.status)
@@ -165,18 +169,41 @@ class ToolExecutor:
                 call["name"],
                 {"rule_id": approval["rule_id"], "resumed": True},
             )
-            if status == APPROVED and tool is not None and tool.name == approval["tool"]:
-                result = execute_tool(context, tool, call["args"])
-            elif status == APPROVED:
-                result = ToolResult(status="error", message="Tool is not permitted for this agent.")
-            else:
-                result = ToolResult(status="error", message=not_approved(status))
+            with self._span(call, source) as span:
+                span.set_attribute("tenet.approval.status", status)
+                span.set_attribute("tenet.tool.resumed", True)
+                if status == APPROVED and tool is not None and tool.name == approval["tool"]:
+                    span.set_attribute("tenet.tool.effect", tool.effect.value)
+                    result = execute_tool(context, tool, call["args"])
+                elif status == APPROVED:
+                    result = ToolResult(status="error", message="Tool is not permitted for this agent.")
+                else:
+                    result = ToolResult(status="error", message=not_approved(status))
+                self._finish(span, result)
             audit(context.run_id, context.thread_id, "tool_outcome", call["name"], {"status": result.status})
             results.append(self._message(call, source, result))
         return results
 
+    def _span(self, call: dict[str, Any], source: Toolset | None) -> SpanContext:
+        """A span for one tool call, child of the run's span. Never carries the arguments."""
+        attributes: dict[str, str | bool] = {
+            "gen_ai.operation.name": "execute_tool",
+            "gen_ai.tool.name": call["name"],
+            "gen_ai.tool.call.id": str(call.get("id") or ""),
+        }
+        if source is not None:
+            attributes["tenet.toolset.id"] = source.id
+            attributes["tenet.toolset.external"] = source.external
+        return self.context.tracer.span(f"execute_tool {call['name']}", attributes, parent=self.context.span)
+
+    @staticmethod
+    def _finish(span: Span, result: ToolResult) -> None:
+        span.set_attribute("tenet.tool.status", result.status)
+        if result.status == "error":
+            span.set_error("tool call failed or was refused")
+
     def _call(
-        self, tool: Tool, toolset: Toolset | None, raw_args: object
+        self, tool: Tool, toolset: Toolset | None, raw_args: object, span: Span = NOOP_SPAN
     ) -> tuple[ToolResult, dict[str, Any] | None]:
         """Validate, apply loop guard and policy (with approval if required), then execute.
 
@@ -191,10 +218,14 @@ class ToolExecutor:
         safe = governance.redact(args)
         audit = governance.store.audit
         if self.loops and (refusal := self.loops.check(tool.name, args)):
+            span.set_attribute("tenet.policy.decision", "loop_blocked")
             context.emit("loop_detected", name=tool.name, message=refusal)
             audit(context.run_id, context.thread_id, "loop_blocked", tool.name, {"args": safe})
             return ToolResult(status="error", message=refusal), None
         decision = governance.policy.evaluate(tool, toolset, args)
+        span.set_attribute("tenet.policy.decision", decision.decision.value)
+        if decision.rule_id:
+            span.set_attribute("tenet.policy.rule_id", decision.rule_id)
         audit(
             context.run_id,
             context.thread_id,
@@ -214,6 +245,7 @@ class ToolExecutor:
             )
         elif decision.decision == Decision.REQUIRE_APPROVAL:
             status = governance.approvals.request(context, tool, safe, decision)
+            span.set_attribute("tenet.approval.status", status)
             audit(
                 context.run_id,
                 context.thread_id,

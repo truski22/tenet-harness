@@ -22,6 +22,7 @@ from ..providers import Provider, capabilities_of
 from ..redaction import Redactor, default_redact
 from ..runs import RunRequest
 from ..storage import RunStore, Store
+from ..telemetry import NOOP_TRACER, Tracer
 from .approvals import EXPIRED, ApprovalBroker
 from .budget import Budget, start_of_day_utc
 from .executor import RunExecutor
@@ -56,6 +57,9 @@ class Runtime:
     agents that repeat themselves (``None`` disables it). ``budget`` limits model tokens. ``redact``
     masks arguments before they are stored or shown to an approver.
 
+    ``tracer`` receives one span per run, model call and tool call (see :mod:`tenet_harness.telemetry`;
+    ``tenet_harness.otel.OpenTelemetryTracer`` for OpenTelemetry). The default records nothing.
+
     ``context_window`` (tokens for prompt plus history) defaults to the provider's declared
     ``Capabilities.context_window``, then to 8192.
 
@@ -85,6 +89,7 @@ class Runtime:
         budget: Budget = Budget(),
         redact: Redactor = default_redact,
         approval_ttl: float = 86400.0,
+        tracer: Tracer | None = None,
     ):
         if max_concurrent_runs < 1:
             raise ValueError("max_concurrent_runs must be at least 1.")
@@ -121,6 +126,7 @@ class Runtime:
             context_window or capabilities_of(provider).context_window or 8192,
             Governance(self.policy, self.approvals, store, redact, loop_policy),
             budget.max_tokens_per_run,
+            tracer or NOOP_TRACER,
         )
         self._memory = MemoryWorker(store, registry, self.gate, messages, lambda: bool(self._runs))
         self._memory.start()

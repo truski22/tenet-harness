@@ -17,6 +17,7 @@ from ..messages import Messages
 from ..providers import Provider
 from ..runs import RunContext, RunRequest
 from ..storage import RunStore
+from ..telemetry import NOOP_TRACER, AttributeValue, Span, Tracer
 from .binding import ToolsetBinder, select_toolsets
 from .budget import UsageMeter
 from .events import EventEmitter
@@ -46,18 +47,48 @@ class RunExecutor:
         context_window: int,
         governance: Governance,
         token_limit: int | None = None,
+        tracer: Tracer = NOOP_TRACER,
     ):
         self.registry, self.provider, self.store, self.checkpointer = registry, provider, store, checkpointer
         self.gate, self.messages, self.config_for = gate, messages, config_for
         self.max_tools, self.run_timeout, self.context_window = max_tools, run_timeout, context_window
-        self.governance, self.token_limit = governance, token_limit
+        self.governance, self.token_limit, self.tracer = governance, token_limit, tracer
 
     def run(self, request: RunRequest, cancel: Event, resume: dict[str, Any] | None = None) -> None:
         """Execute a run. With ``resume`` (a decided approval record) continue a suspended run instead."""
+        attributes: dict[str, AttributeValue] = {
+            "tenet.run.id": request.run_id,
+            "tenet.thread.id": request.thread_id,
+            "gen_ai.agent.id": request.agent_id,
+            "tenet.run.resumed": resume is not None,
+        }
+        with self.tracer.span(f"invoke_agent {request.agent_id}", attributes) as span:
+            meter = UsageMeter(self.token_limit, self.store.run(request.run_id) if resume else None)
+            status = self._run(request, cancel, resume, span, meter)
+            span.set_attribute("tenet.run.status", status)
+            span.set_attribute("gen_ai.usage.input_tokens", meter.input_tokens)
+            span.set_attribute("gen_ai.usage.output_tokens", meter.output_tokens)
+            span.set_attribute("tenet.model.calls", meter.calls)
+            if status == "failed":
+                span.set_error("run failed")
+
+    def _run(
+        self, request: RunRequest, cancel: Event, resume: dict[str, Any] | None, span: Span, meter: UsageMeter
+    ) -> str:
+        """The run itself; returns its final status (``suspended`` when it waits for a restart)."""
         run_id, thread_id = request.run_id, request.thread_id
         emit = EventEmitter(self.store, run_id, thread_id)
-        context = RunContext(run_id, thread_id, request.text, emit, cancel, monotonic() + self.run_timeout)
-        meter = UsageMeter(self.token_limit, self.store.run(run_id) if resume else None)
+        context = RunContext(
+            run_id,
+            thread_id,
+            request.text,
+            emit,
+            cancel,
+            monotonic() + self.run_timeout,
+            tracer=self.tracer,
+            span=span,
+        )
+        status = "failed"
         try:
             self.store.set_status(run_id, "running")
             emit("resumed" if resume else "start")
@@ -68,11 +99,14 @@ class RunExecutor:
                 self._queue_memory(agent, request, previous, emit)
             emit("done", status="completed", data=meter.summary())
             self.store.finish(run_id, "completed", reply=reply)
+            status = "completed"
         except Suspended:
             emit("suspended")  # the run stays awaiting_approval; resolving the approval resumes it
+            status = "suspended"
         except Cancelled:
             emit("done", status="cancelled", message=self.messages.cancelled, data=meter.summary())
             self.store.finish(run_id, "cancelled")
+            status = "cancelled"
         except (LoopDetected, BudgetExceeded) as exc:
             kind, text = (
                 ("loop_detected", self.messages.loop_detected)
@@ -80,6 +114,7 @@ class RunExecutor:
                 else ("budget_exceeded", self.messages.budget_exceeded)
             )
             log.warning("Run %s stopped: %s (%s)", run_id, exc.code, exc)
+            span.set_attribute("tenet.run.stop_reason", kind)
             self.store.audit(run_id, thread_id, kind, None, {"detail": str(exc)})
             emit(kind, message=text)
             emit("error", message=text)
@@ -88,11 +123,13 @@ class RunExecutor:
         except Exception as exc:
             # Exception messages may contain prompt fragments; retain type and correlation ID only.
             log.error("Run %s failed (%s)", run_id, type(exc).__name__)
+            span.set_attribute("error.type", type(exc).__name__)
             emit("error", message=self.messages.run_failed)
             emit("done", status="failed", data=meter.summary())
             self.store.finish(run_id, "failed", error=self.messages.run_failed)
         finally:
             self.store.record_usage(run_id, meter.input_tokens, meter.output_tokens, meter.calls)
+        return status
 
     def _execute(
         self,

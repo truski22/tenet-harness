@@ -48,10 +48,20 @@ class ModelNode:
             raise ValueError("The latest message exceeds the context budget.")
         self.meter.check()
         prompt = [binding.system, *history]
-        with self.gate.slot(context.check):
-            result = binding.model.invoke(prompt)
+        model = getattr(self.binder.provider, "model", None) or type(self.binder.provider).__name__
+        attributes = {"gen_ai.operation.name": "chat", "gen_ai.request.model": str(model)}
+        with context.tracer.span(f"chat {model}", attributes, parent=context.span) as span:
+            before = (self.meter.input_tokens, self.meter.output_tokens)
+            with self.gate.slot(context.check):
+                result = binding.model.invoke(prompt)
+            self.meter.add(prompt, result)
+            span.set_attribute("gen_ai.usage.input_tokens", self.meter.input_tokens - before[0])
+            span.set_attribute("gen_ai.usage.output_tokens", self.meter.output_tokens - before[1])
+            span.set_attribute("tenet.model.tool_calls", len(result.tool_calls))
+            span.set_attribute(
+                "gen_ai.response.finish_reasons", ["tool_calls" if result.tool_calls else "stop"]
+            )
         context.check()
-        self.meter.add(prompt, result)
         if result.tool_calls:
             self.meter.check()  # a final answer is never discarded for having crossed the limit
         if self.agent.finalize and not result.tool_calls and isinstance(result.content, str):
