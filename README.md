@@ -203,9 +203,9 @@ restart); `429 BUSY` (capacity or conversation in use) and `DAILY_BUDGET_EXCEEDE
 input. A decision resumes a waiting run, or a run suspended by a restart, exactly like `Runtime.resolve_approval`.
 Bind to localhost or put the server behind TLS.
 
-## Tracing
+## Tracing and metrics
 
-Pass a `tracer` to the runtime to see every run as a trace. `pip install tenet-harness[otel]` adds the
+Pass a `tracer` to the runtime to see every run as a trace and to get metrics. `pip install tenet-harness[otel]` adds the
 OpenTelemetry adapter (it needs only the OpenTelemetry API; configure the SDK and exporter as usual):
 
 ```python
@@ -228,6 +228,21 @@ arguments or exception messages (only exception types), so traces are safe to sh
 runs and failed or refused tool calls get an error status; a run suspended for approval or cancelled does not. Any
 other backend can implement the two-method `Tracer` / `Span` protocols in `tenet_harness.telemetry`; the default
 `NoopTracer` records nothing.
+
+`OpenTelemetryTracer` also records metrics (on the global meter provider, or `meter_provider=`; turn them off with
+`record_metrics=False`). They are taken from the spans as they end, so metrics and traces always agree:
+
+| Metric | Type, unit | Attributes |
+| --- | --- | --- |
+| `gen_ai.client.token.usage` | histogram, `{token}` | `gen_ai.token.type` (`input` / `output`), `gen_ai.operation.name`, `gen_ai.request.model` |
+| `gen_ai.client.operation.duration` | histogram, `s` | `gen_ai.operation.name`, `gen_ai.request.model`, `error.type` |
+| `tenet.runs` / `tenet.run.duration` | counter, `{run}` / histogram, `s` | `gen_ai.agent.id`, `tenet.run.status`, `tenet.run.resumed` |
+| `tenet.tool.calls` | counter, `{call}` | `gen_ai.tool.name`, `tenet.toolset.id`, `tenet.tool.effect`, `tenet.tool.status`, `tenet.policy.decision`, `tenet.approval.status`, `tenet.toolset.external` |
+| `tenet.tool.duration` | histogram, `s` | `gen_ai.tool.name`, `tenet.toolset.id`, `tenet.tool.effect`, `tenet.tool.status` |
+
+Attributes are low-cardinality only (never run, thread or call ids, never content), so the metrics are safe for any
+backend. Run and tool durations include time spent waiting for a person to approve. A tool call interrupted by a
+shutdown is counted with status `interrupted`.
 
 ## Evaluating across providers
 
@@ -260,7 +275,7 @@ tenet_harness/
   storage/      RunStore protocol · SQLite implementation
   evaluation/   scoring · stats · report · suite (runner) · matrix (cross-provider comparison)
   integrations/ Integration protocol, secrets
-  telemetry.py  Tracer / Span protocols, NoopTracer · otel.py: OpenTelemetry adapter (optional `otel` extra)
+  telemetry.py  Tracer / Span protocols, NoopTracer · otel.py: OpenTelemetry traces and metrics (optional `otel` extra)
   testing.py    FakeProvider, InMemoryStore
   cli.py        the `tenet` command: run · events · eval · serve · mcp
   server.py     HTTP API: runs, SSE event streams, approvals (optional `server` extra)
@@ -288,7 +303,7 @@ Done and still open, in order:
 4. ~~Typed run events, `mypy --strict`~~ (done)
 5. ~~Durable approvals that survive a restart; HTTP API with approval endpoints and SSE run streaming~~ (done)
 6. ~~MCP client (tools as a `Toolset`, effects from annotations, external by default) and MCP server~~ (done)
-7. OpenTelemetry traces (done); metrics
+7. ~~OpenTelemetry traces and metrics~~ (done)
 8. Postgres store, container image, Helm chart
 
 ## License
