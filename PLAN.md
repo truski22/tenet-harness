@@ -20,7 +20,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
 - [x] Day 12 — MCP server: expose a `Toolset` as an MCP server
 - [x] Day 13 — OpenTelemetry traces for runs, model calls and tool calls (optional extra)
 - [x] Day 14 — OpenTelemetry metrics: tokens, latency, tool outcomes
-- [ ] Day 15 — Postgres `RunStore` (optional extra)
+- [x] Day 15 — Postgres `RunStore` (optional extra)
 - [ ] Day 16 — Store contract suite runs on in-memory, SQLite and Postgres; Postgres service in CI
 - [ ] Day 17 — Provider retries with backoff for transient errors, and timeouts
 - [ ] Day 18 — Dockerfile and docker-compose example (server + Postgres), image build in CI

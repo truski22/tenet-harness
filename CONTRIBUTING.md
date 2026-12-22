@@ -1,9 +1,9 @@
 # Contributing
 
 ```bash
-uv sync --extra integrations --extra openai --extra anthropic
-uv run pre-commit install --hook-type pre-commit --hook-type commit-msg   # optional
-scripts/check.sh                                                          # every CI gate, locally
+uv sync --extra integrations --extra openai --extra anthropic --extra server --extra mcp --extra otel --extra postgres
+uv run pre-commit install --hook-type pre-commit --hook-type commit-msg  # optional
+scripts/check.sh   # every CI gate, locally; starts a throwaway PostgreSQL (local binaries or Docker)
 ```
 
 Branch naming, commit conventions, the pull request flow and the list of CI gates are described in

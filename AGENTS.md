@@ -23,7 +23,7 @@ history readable.
 | Lint (pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify, pytest style, ruff rules) | `uv run ruff check src tests examples scripts` |
 | Formatting | `uv run ruff format --check src tests examples scripts` |
 | Types (`mypy --strict` on the whole package) | `uv run mypy src` |
-| Tests on 3.11 / 3.12 / 3.13, coverage >= 90 % | `uv run pytest -q --cov=tenet_harness` |
+| Tests on 3.11 / 3.12 / 3.13 (with a PostgreSQL service), coverage >= 90 % | `uv run pytest -q --cov=tenet_harness` |
 | Core imports without optional extras | `uv sync --no-dev` then `import tenet_harness` |
 | Wheel builds and installs | `uv build` |
 | No secrets | gitleaks |
@@ -34,6 +34,8 @@ history readable.
 - Optional dependencies (MCP, OpenTelemetry, Postgres, HTTP server) live behind extras and are imported lazily;
   the core package must import with only the base dependencies.
 - Tests are deterministic and offline. Use `tenet_harness.testing.FakeProvider`, never a real model or network.
+  The only server they talk to is the throwaway PostgreSQL that `scripts/check.sh` starts (`scripts/test-postgres.sh`)
+  or CI provides; `TENET_REQUIRE_POSTGRES=1` turns a missing server into a failure instead of a skip.
 - Keep public names exported from `tenet_harness/__init__.py` and documented in README when they change.
 - Typing: the whole package is checked with `mypy --strict` (`strict = true`, plus `warn_unreachable`). Never add a
   `[[tool.mypy.overrides]]` block that relaxes a `tenet_harness` module; `tests/unit/test_typing_config.py` fails if

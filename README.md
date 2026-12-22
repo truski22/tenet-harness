@@ -18,7 +18,7 @@ toolkit. Python, built on LangGraph.
 | Context control | Per-turn toolset routing (keyword and embedding routers), history trimming to a token budget, `use_toolset` meta-tool for on-demand tools |
 | Governance | Policy-as-code (YAML, first match wins, external writes need approval by default), human approval checkpoints, loop and failure detection, per-run and per-day token budgets, append-only audit log with secret redaction. See [docs/governance.md](docs/governance.md) |
 | Untrusted data | Toolsets marked `external` wrap results as `untrusted_data`, and their write or destructive tools need human approval under the baseline policy |
-| Durability | `RunStore` protocol (SQLite and in-memory implementations), replayable events by sequence number, LangGraph checkpoints, idempotent run IDs, interrupted-run recovery |
+| Durability | `RunStore` protocol (SQLite, PostgreSQL and in-memory implementations), replayable events by sequence number, LangGraph checkpoints, idempotent run IDs, interrupted-run recovery |
 | Operations | `tenet` CLI (run, replay, evaluate) and an optional token-protected HTTP API for submitting runs, streaming their events (SSE) and deciding approvals |
 | Evaluation | Rule-based scoring (no LLM judge), pass@1 with Wilson intervals, pass^k reliability, critical-failure gate, baseline comparison, cross-provider reports |
 | Testing | `tenet_harness.testing.FakeProvider` for deterministic, offline agent tests |
@@ -67,6 +67,26 @@ Toolset fields: `summary` (shown by `use_toolset`), `keywords` / `examples` (rou
 `instructions` (appended to the prompt only when active), `max_result_chars` (results are truncated),
 `available` (unconfigured toolsets are never bound) and `external`. Raise `ToolError` for expected
 failures; unexpected exceptions become a generic error result and never leak details to the model.
+
+## Storage
+
+Runs, events, approvals, the audit log and the memory queue live in a `RunStore`. `Store(path)` (SQLite) is the
+default and also provides the LangGraph checkpointer; `InMemoryStore` (in `tenet_harness.testing`) is for tests.
+For a server, `pip install tenet-harness[postgres]` adds a PostgreSQL store with the same contract:
+
+```python
+from tenet_harness.storage.postgres import PostgresStore
+
+store = PostgresStore("postgresql://tenet:...@db:5432/tenet", schema="tenet")   # pooled connections
+runtime = Runtime(registry, provider, store, checkpointer=store.checkpointer())  # checkpoints in the same schema
+```
+
+It returns the same records as the SQLite store and keeps its guarantees across connections and processes: event
+sequence numbers come from a per-run advisory lock (no gaps, no duplicates), an approval is decided by one
+conditional `UPDATE` (exactly once), and memory jobs are claimed with `SKIP LOCKED`. `schema=` separates
+installations sharing a database. On open it recovers from a crash like the SQLite store (runs left `running` become
+`interrupted`, resumable approvals survive); pass `recover=False` when another process may be using the same schema.
+The database must be UTF-8.
 
 ## Run events
 
@@ -272,7 +292,7 @@ tenet_harness/
                 events · history · memory (background worker)
   providers/    Provider protocol · Capabilities · Ollama, OpenAI-compatible and Anthropic adapters
   routing/      Router protocol · keyword, embedding and combined routers
-  storage/      RunStore protocol · SQLite implementation
+  storage/      RunStore protocol · SQLite implementation · PostgreSQL (optional `postgres` extra)
   evaluation/   scoring · stats · report · suite (runner) · matrix (cross-provider comparison)
   integrations/ Integration protocol, secrets
   telemetry.py  Tracer / Span protocols, NoopTracer · otel.py: OpenTelemetry traces and metrics (optional `otel` extra)
@@ -304,7 +324,7 @@ Done and still open, in order:
 5. ~~Durable approvals that survive a restart; HTTP API with approval endpoints and SSE run streaming~~ (done)
 6. ~~MCP client (tools as a `Toolset`, effects from annotations, external by default) and MCP server~~ (done)
 7. ~~OpenTelemetry traces and metrics~~ (done)
-8. Postgres store, container image, Helm chart
+8. ~~Postgres store~~ (done); container image, Helm chart
 
 ## License
 
