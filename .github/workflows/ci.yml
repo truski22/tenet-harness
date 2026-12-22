@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 env:
-  UV_EXTRAS: --extra integrations --extra openai --extra anthropic --extra server --extra mcp --extra otel
+  UV_EXTRAS: --extra integrations --extra openai --extra anthropic --extra server --extra mcp --extra otel --extra postgres
 
 jobs:
   pr-hygiene:
@@ -61,6 +61,18 @@ jobs:
       fail-fast: false
       matrix:
         python: ["3.11", "3.12", "3.13"]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: tenet
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U tenet" --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      TENET_TEST_POSTGRES_URL: postgresql://tenet@localhost:5432/postgres
+      TENET_REQUIRE_POSTGRES: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -93,6 +105,10 @@ jobs:
           code=$?
           tail -1 err.txt
           [ "$code" -eq 1 ] && grep -q "tenet-harness\[otel\]" err.txt || exit 1
+          uv run --no-sync python -c "import tenet_harness.storage.postgres" 2> err.txt
+          code=$?
+          tail -1 err.txt
+          [ "$code" -eq 1 ] && grep -q "tenet-harness\[postgres\]" err.txt || exit 1
 
   build:
     runs-on: ubuntu-latest

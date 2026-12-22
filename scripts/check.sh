@@ -4,10 +4,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 uv lock --check
-uv sync --locked --extra integrations --extra openai --extra anthropic --extra server --extra mcp --extra otel
+uv sync --locked --extra integrations --extra openai --extra anthropic --extra server --extra mcp --extra otel --extra postgres
 uv run ruff check src tests examples scripts
 uv run ruff format --check src tests examples scripts
 uv run mypy src
+# Postgres store tests need a server: CI provides one; locally a throwaway one is started and removed.
+export TENET_REQUIRE_POSTGRES=1
+if [ -z "${TENET_TEST_POSTGRES_URL:-}" ]; then
+  eval "$(scripts/test-postgres.sh start)"
+  trap 'scripts/test-postgres.sh stop' EXIT
+fi
 uv run pytest -q --cov=tenet_harness --cov-report=term-missing:skip-covered
 branch="$(git rev-parse --abbrev-ref HEAD)"
 if [ "$branch" != "main" ]; then
