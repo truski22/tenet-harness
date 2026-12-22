@@ -36,6 +36,11 @@ mcp = [
 otel = [
     "opentelemetry-api>=1.27,<2",
 ]
+postgres = [
+    "langgraph-checkpoint-postgres>=2,<4",
+    "psycopg-pool>=3.2,<4",
+    "psycopg[binary]>=3.2,<4",
+]
 
 [dependency-groups]
 dev = [
