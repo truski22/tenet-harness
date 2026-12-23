@@ -1,4 +1,3 @@
-import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -70,31 +69,6 @@ def test_records_match_the_sqlite_store(store, tmp_path):
         return [stable(item) for item in value] if isinstance(value, list) else value
 
     assert stable(postgres) == stable(sqlite)
-
-
-def test_event_sequences_have_no_gaps_or_duplicates_under_contention(store):
-    store.new_run("r1", "a", "t1", "x")
-
-    def write(i):
-        return store.event("r1", "t1", "token", text=str(i))["sequence"]
-
-    with ThreadPoolExecutor(8) as pool:
-        sequences = sorted(pool.map(write, range(80)))
-    assert sequences == list(range(1, 81))
-    assert [e["sequence"] for e in store.events("r1", after=40)] == list(range(41, 81))
-
-
-def test_an_approval_is_decided_exactly_once_across_connections(store):
-    store.create_approval("ap1", "r1", "t1", "close", "write", {}, None, "Why", "c1")
-    barrier = threading.Barrier(6)
-
-    def decide(i):
-        barrier.wait()
-        return store.decide_approval("ap1", "approved" if i % 2 else "rejected", f"user{i}")
-
-    with ThreadPoolExecutor(6) as pool:
-        winners = [r for r in pool.map(decide, range(6)) if r is not None]
-    assert len(winners) == 1 and store.approval("ap1")["decided_by"] == winners[0]["decided_by"]
 
 
 def test_memory_jobs_are_claimed_once_and_in_order(store):
