@@ -88,6 +88,11 @@ installations sharing a database. On open it recovers from a crash like the SQLi
 `interrupted`, resumable approvals survive); pass `recover=False` when another process may be using the same schema.
 The database must be UTF-8.
 
+All three stores pass one contract suite, `tests/integration/test_store_contract.py`. It covers records and their
+shapes, event sequencing under concurrent writers, paging, exactly-once approval decisions, thread deletion and the
+memory queue, with SQLite as the reference. A new `RunStore` implementation should be added to its `STORES` fixture;
+`scripts/check.sh` and CI run the Postgres case against a real server.
+
 ## Run events
 
 Every run writes an ordered, replayable event log. Each event type has its own frozen pydantic model in
