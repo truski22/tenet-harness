@@ -12,6 +12,7 @@ from .errors import (
     ToolError,
 )
 from .events import (
+    Source,
     StoredEvent,
     TypedRunEvent,
     UnknownEvent,
@@ -73,6 +74,7 @@ __all__ = [
     "RunRejected",
     "RunRequest",
     "Runtime",
+    "Source",
     "Span",
     "Store",
     "StoredEvent",

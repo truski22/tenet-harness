@@ -54,6 +54,7 @@ def graph_from_events(events: Iterable[StoredEvent | dict[str, Any]]) -> TaskGra
             node.tokens += event.tokens or 0
             if event.status == "done":
                 node.result = event.text or ""
+                node.sources = [source.model_dump() for source in event.sources or []]
             elif event.status == "failed":
                 node.error = event.message or ""
     return graph

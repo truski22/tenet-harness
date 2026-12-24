@@ -86,13 +86,15 @@ class ResearchAgent(AgentDefinition):
     their tools, under the same policy, approvals and budgets as any run), the planner sees the results and
     may add tasks, and a synthesis step writes the answer from what was found. The shape of the graph is
     decided by the model on every run; ``limits`` bound it. ``context`` gives the domain framing shared by
-    every step.
+    every step. With ``list_sources`` the answer ends with the sources (``ToolResult.sources``) of the tasks
+    it cites, listed by the harness rather than written by the model.
     """
 
     workers: tuple[Worker, ...] = ()
     limits: GraphLimits = field(default_factory=GraphLimits)
     planner_instructions: str = ""
     synthesis_instructions: str = ""
+    list_sources: bool = False
     planner_provider: Provider | None = field(default=None, compare=False, repr=False)
     synthesis_provider: Provider | None = field(default=None, compare=False, repr=False)
 

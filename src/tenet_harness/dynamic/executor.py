@@ -91,6 +91,10 @@ class WorkItem(TypedDict):
     task: str
 
 
+CITATION = re.compile(r"\[([a-z0-9][a-z0-9_-]{0,39})\]")
+MAX_SOURCES = 20  # per task
+
+
 class TaskStepsExhausted(Exception):
     """A worker used all its model steps without answering; only that task fails."""
 
@@ -189,8 +193,10 @@ class ResearchRun:
         self.domain = ""
         self.answer = ""
         self.interrupted: list[TaskNode] = []
-        # Tokens of each task's current attempt; written by that task's worker thread only.
+        # Tokens and sources of each task's current attempt; written by that task's worker thread only.
         self.task_tokens: dict[str, int] = {}
+        self.task_sources: dict[str, list[dict[str, str]]] = {}
+        self.appendix = ""
 
     def restore(self, events: list[StoredEvent]) -> None:
         """Continue the run recorded in ``events`` (after a crash, a shutdown or a decided approval).
@@ -255,7 +261,7 @@ class ResearchRun:
         # Parallelism is bounded by ``route`` (max_parallel sends per wave) and the model gate. LangGraph's
         # own max_concurrency is not used: a value of 1 deadlocks the fan-out.
         config: RunnableConfig = {"recursion_limit": 4 * (limits.max_rounds + limits.max_tasks) + 10}
-        current = None
+        current, streamed = None, False
         stream = self.build().stream({"finished": [], "applied": 0}, config, stream_mode="messages")
         for chunk, meta in stream:
             self.context.check()
@@ -265,7 +271,10 @@ class ResearchRun:
                 current = chunk.id
                 self.context.emit("reset")
             if isinstance(chunk.content, str) and chunk.content:
+                streamed = True
                 self.context.emit("token", text=chunk.content)
+        if self.appendix and streamed:  # without streamed tokens, clients take the reply event as it is
+            self.context.emit("token", text=self.appendix)
         self.context.check()
         if not self.answer.strip():
             raise ValueError("No final text answer returned.")
@@ -277,6 +286,8 @@ class ResearchRun:
         for outcome in finished[state.get("applied", 0) :]:
             node = self.graph.finish(outcome["id"], outcome.get("result", ""), outcome.get("error", ""))
             node.tokens += self.task_tokens.get(node.id, 0)
+            if node.status == "done":
+                node.sources = self.task_sources.get(node.id, [])
         if self.graph.tasks and not self.wrapped_up and (reason := self._wrap_up_reason()):
             self._wrap_up(reason)
         if not self.graph.ready() and not self.planning_done and self.rounds < self.limits.max_rounds:
@@ -308,7 +319,10 @@ class ResearchRun:
         # Recorded as soon as the task ends, not when its wave does: a crash mid-wave keeps finished work.
         result = result[: self.limits.result_chars]
         tokens = self.task_tokens.get(node.id)
-        self.context.emit("graph_task", name=node.id, status="done", text=result, tokens=tokens)
+        sources = self.task_sources.get(node.id) or None
+        self.context.emit(
+            "graph_task", name=node.id, status="done", text=result, tokens=tokens, sources=sources
+        )
         return {"finished": [{"id": node.id, "result": result}]}
 
     def synthesize_node(self, state: ResearchState) -> dict[str, Any]:
@@ -330,8 +344,24 @@ class ResearchRun:
         content = reply.content
         if self.agent.finalize:
             content = self.agent.finalize(context, content)
-        self.answer = content
+        self.appendix = self._sources_section(content) if self.agent.list_sources else ""
+        self.answer = content + self.appendix
         return {}
+
+    def _sources_section(self, answer: str) -> str:
+        """The sources of the finished tasks the answer cites, in citation order, each listed once."""
+        seen: set[str] = set()
+        lines = []
+        for task_id in dict.fromkeys(CITATION.findall(answer)):
+            node = self.graph.tasks.get(task_id)
+            if node is None or node.status != "done":
+                continue
+            for source in node.sources:
+                if source["ref"] not in seen:
+                    seen.add(source["ref"])
+                    title = f" — {source['title']}" if source.get("title") else ""
+                    lines.append(f"- [{task_id}] {source['ref']}{title}")
+        return "\n\nSources:\n" + "\n".join(lines) if lines else ""
 
     # --- planning ------------------------------------------------------------------------------
 
@@ -483,7 +513,14 @@ class ResearchRun:
         with parent.tracer.span(f"research_task {node.id}", attributes, parent=parent.span) as span:
             emit = parent.emit
 
+            sources = self.task_sources[node.id] = []
+
             def task_emit(kind: str, **data: Any) -> None:
+                if kind == "tool_result" and isinstance(data.get("data"), dict):
+                    for source in data["data"].get("sources") or []:
+                        known = {s["ref"] for s in sources}
+                        if source["ref"] not in known and len(sources) < MAX_SOURCES:
+                            sources.append({"ref": source["ref"], "title": source.get("title", "")})
                 emit(kind, task=node.id, **data)
 
             context = replace(

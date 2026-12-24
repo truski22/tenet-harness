@@ -60,6 +60,7 @@ class TaskNode:
     error: str = ""
     attempts: int = 1
     tokens: int = 0  # model tokens over every attempt
+    sources: list[dict[str, str]] = field(default_factory=list)  # {"ref", "title"} cited by the task's tools
 
     @property
     def id(self) -> str:
@@ -79,6 +80,7 @@ class TaskNode:
             "error": self.error,
             "attempts": self.attempts,
             "tokens": self.tokens,
+            "sources": list(self.sources),
         }
 
 
@@ -90,6 +92,10 @@ class Rejection:
 
 def _normalise(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", text.lower()).strip()
+
+
+def _cite(source: dict[str, str]) -> str:
+    return f"{source['ref']} ({source['title']})" if source.get("title") else source["ref"]
 
 
 @dataclass
@@ -193,6 +199,8 @@ class TaskGraph:
             lines.append(f"- [{node.status}] {node.id} ({node.worker}){after}: {node.spec.question}")
             if node.status == "done":
                 lines.append("  result: " + node.result.replace("\n", "\n  "))
+                if node.sources:
+                    lines.append("  sources: " + "; ".join(_cite(source) for source in node.sources))
             elif node.status == "failed":
                 lines.append(f"  failed: {node.error}")
         return "\n".join(lines)
