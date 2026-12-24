@@ -183,6 +183,27 @@ A research run keeps the sources each task's tools cited, at most 20 per task:
 
 Results without sources serialise exactly as before.
 
+**Researching the web.** `web_toolset()` gives workers `fetch_page`: the page's title and visible text, with
+the page as a source. With a `search=` backend, which is anything with `search(query, limit) -> [SearchHit]`, it
+also gives `search_web`. The toolset is `external`, so page text reaches the model as untrusted data. The URL
+comes from a model that reads untrusted pages, so fetching is guarded:
+
+- `http` and `https` only, and only the hosts in `allow=["*.gov", "example.org"]` when given;
+- no private, loopback, link-local or reserved addresses, checked on every redirect hop (`allow_private=True`
+  for intranets);
+- limits on redirects, bytes, characters and time (`PageFetcher(...)`), and text content types only.
+
+It uses only the standard library.
+
+```python
+from tenet_harness.dynamic import ResearchAgent, Worker, web_toolset
+
+web = web_toolset(search=my_search_client, allow=["*.europa.eu", "*.iea.org"])
+agent = ResearchAgent("research", "Research", "Energy policy", (web,), context=...,
+                      workers=(Worker("reader", "Searches and reads sources", ("web",)), Worker("analyst", "Compares")),
+                      list_sources=True)
+```
+
 **Budgets.**
 
 - The planner sees what is left with the graph: tasks, run tokens (with a run budget) and time.

@@ -41,7 +41,9 @@ One item per day, each delivered as a pull request merged into `main` with a gre
         its token budget or deadline stops planning and answers from what it has instead of failing
   - [x] D8 — Provenance: tools return `sources`, tasks keep them, answers list the cited tasks' sources
         (harness-written), `sourced` evaluation rule
-  - [ ] D9 — Live graph page: `GET /v1/runs/{id}/graph/view` renders the task graph and follows it over SSE
+  - [x] D9 — Web research toolset: `fetch_page` and pluggable `search_web` with sources, host allowlist, SSRF
+        guards on every redirect hop, size and time limits, standard library only
+  - [ ] D10 — Live graph page: a page that renders a research run's task graph and follows it over SSE
 - [ ] Day 18 — Dockerfile and docker-compose example (server + Postgres), image build in CI
 - [ ] Day 19 — Helm chart, linted in CI
 - [ ] Day 20 — Architecture doc, CHANGELOG, README roadmap update, release 0.2.0
