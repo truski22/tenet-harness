@@ -92,7 +92,9 @@ class ResearchAgent(AgentDefinition):
     may add tasks, and a synthesis step writes the answer from what was found. The shape of the graph is
     decided by the model on every run; ``limits`` bound it. ``context`` gives the domain framing shared by
     every step. With ``list_sources`` the answer ends with the sources (``ToolResult.sources``) of the tasks
-    it cites, listed by the harness rather than written by the model.
+    it cites, listed by the harness rather than written by the model. With ``review_plan`` no work starts
+    until a person approves the plan through the approvals API; a rejection (and its note) sends the planner
+    back.
     """
 
     workers: tuple[Worker, ...] = ()
@@ -100,6 +102,7 @@ class ResearchAgent(AgentDefinition):
     planner_instructions: str = ""
     synthesis_instructions: str = ""
     list_sources: bool = False
+    review_plan: bool = False
     planner_provider: Provider | None = field(default=None, compare=False, repr=False)
     synthesis_provider: Provider | None = field(default=None, compare=False, repr=False)
 

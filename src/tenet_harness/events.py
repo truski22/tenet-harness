@@ -79,7 +79,7 @@ class ApprovalRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     approval_id: str
-    effect: Literal["read", "write", "destructive"]
+    effect: Literal["read", "write", "destructive", "review"]  # review: a research plan, not a tool call
     args: dict[str, Any] = Field(default_factory=dict)
     rule_id: str | None = None
 

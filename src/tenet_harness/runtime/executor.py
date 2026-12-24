@@ -12,7 +12,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import MessagesState
 
 from ..agents import AgentDefinition, Registry
-from ..dynamic.executor import ResearchRun
+from ..dynamic.executor import REVIEW, ResearchRun
 from ..dynamic.replay import graph_from_events
 from ..dynamic.spec import ResearchAgent
 from ..errors import BudgetExceeded, Cancelled, LoopDetected, ModelUnavailable, PlanningFailed, Suspended
@@ -34,6 +34,9 @@ from .retry import NO_RETRY, RetryPolicy
 from .tool_executor import OUTCOME_UNKNOWN, ToolExecutor
 
 log = logging.getLogger(__name__)
+
+
+REVIEW_REASON = "The research plan needs a person's approval before any work starts."
 
 
 class RunExecutor:
@@ -177,9 +180,7 @@ class RunExecutor:
             prior = next(
                 (m.id for m in reversed(history[:turn]) if isinstance(m, HumanMessage) and m.id), None
             )
-            reply = self._research(
-                agent, request, context, meter, previous, resumed=resume is not None, prior_run=prior
-            )
+            reply = self._research(agent, request, context, meter, previous, resumed=resume, prior_run=prior)
             self._record_turn(config, request, reply)
             return reply, previous
         toolsets = {ts.id: ts for ts in agent.toolsets if ts.always_on or ts.available()}
@@ -222,7 +223,7 @@ class RunExecutor:
         context: RunContext,
         meter: UsageMeter,
         previous: str,
-        resumed: bool = False,
+        resumed: dict[str, Any] | None = None,
         prior_run: str | None = None,
     ) -> str:
         """Run a research agent: the model builds a task graph and works through it (see ``dynamic``)."""
@@ -249,9 +250,12 @@ class RunExecutor:
             bind_tools=bind_tools,
             previous=previous,
             usage=lambda: (meter.total, meter.limit),
+            review=lambda ctx, plan: self.governance.approvals.review(ctx, REVIEW, plan, REVIEW_REASON),
         )
-        if resumed:
+        if resumed is not None:
             run.restore(self._all_events(request.run_id))
+            if resumed.get("tool") == REVIEW and resumed.get("status") not in (None, "pending"):
+                run.settle_review(str(resumed["status"]), str(resumed.get("note") or ""))
         elif (
             prior_run
             and agent.limits.carry_over

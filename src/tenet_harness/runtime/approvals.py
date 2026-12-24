@@ -35,6 +35,35 @@ class ApprovalBroker:
 
     def request(self, context: RunContext, tool: Tool, args: dict[str, Any], decision: PolicyDecision) -> str:
         """Block until the request is approved, rejected, expired or the run is cancelled."""
+        record = self._await(
+            context,
+            tool.name,
+            tool.effect.value,
+            args,
+            decision.rule_id,
+            decision.reason,
+            context.tool_call_id,
+        )
+        return str(record["status"])
+
+    def review(self, context: RunContext, name: str, args: dict[str, Any], reason: str) -> dict[str, Any]:
+        """Ask a person to review something that is not a tool call (a research plan, say).
+
+        Blocks like ``request``; returns the decided approval record (``status``, ``note``, ``decided_by``).
+        """
+        # A non-empty call id marks the request as resumable, so it survives a restart like a tool approval.
+        return self._await(context, name, "review", args, name, reason, f"{name}:{uuid.uuid4().hex[:12]}")
+
+    def _await(
+        self,
+        context: RunContext,
+        name: str,
+        effect: str,
+        args: dict[str, Any],
+        rule_id: str | None,
+        reason: str,
+        call_id: str,
+    ) -> dict[str, Any]:
         approval_id = uuid.uuid4().hex
         # Register the waiter and the visible state before the request exists, so that whoever sees
         # it pending can resolve it immediately without the run missing the wake-up.
@@ -47,12 +76,12 @@ class ApprovalBroker:
                 approval_id,
                 context.run_id,
                 context.thread_id,
-                tool.name,
-                tool.effect.value,
+                name,
+                effect,
                 args,
-                decision.rule_id,
-                decision.reason,
-                context.tool_call_id,
+                rule_id,
+                reason,
+                call_id,
             )
         except Exception:
             with self._lock:
@@ -61,14 +90,9 @@ class ApprovalBroker:
             raise
         context.emit(
             "approval_required",
-            name=tool.name,
-            message=decision.reason,
-            data={
-                "approval_id": approval_id,
-                "effect": tool.effect.value,
-                "args": args,
-                "rule_id": decision.rule_id,
-            },
+            name=name,
+            message=reason,
+            data={"approval_id": approval_id, "effect": effect, "args": args, "rule_id": rule_id},
         )
         started = monotonic()
         try:
@@ -94,15 +118,14 @@ class ApprovalBroker:
                 self._waiters.pop(approval_id, None)
             context.deadline += monotonic() - started
         self.store.set_status(context.run_id, "running")
-        record = self.store.approval(approval_id)
-        status = record["status"] if record else EXPIRED
+        record = self.store.approval(approval_id) or {"status": EXPIRED, "decided_by": None, "note": ""}
         context.emit(
             "approval_resolved",
-            name=tool.name,
-            status=status,
-            data={"approval_id": approval_id, "decided_by": record and record["decided_by"]},
+            name=name,
+            status=record["status"],
+            data={"approval_id": approval_id, "decided_by": record["decided_by"]},
         )
-        return status
+        return record
 
     def resolve(
         self, approval_id: str, approve: bool, actor: str = "human", note: str = ""
