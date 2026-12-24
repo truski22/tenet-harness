@@ -1,0 +1,147 @@
+# Dynamic task graphs: architecture
+
+A `ResearchAgent` investigates a request by building its own graph of tasks at run time. This document explains
+how a research run is put together, what keeps it bounded and safe, how it survives failures, and how it is
+evaluated. Usage is in the README ("Dynamic task graphs"). The code is in `src/tenet_harness/dynamic/`.
+
+## The shape of a run
+
+A static agent loops: model, tools, model. A research run is a small LangGraph `StateGraph` whose *topology* is
+fixed, but whose *work* is decided by a model:
+
+```text
+            ┌───────────────── Send × N (≤ max_parallel) ─────────────────┐
+  start ──► plan ──route──► work(task a) ─┐                                │
+              ▲            work(task b) ─┼──► plan ──route──► … ──► synthesize ──► end
+              └────────────────────────────┘
+```
+
+- **`plan`** applies the results of the wave that just finished. When no task is ready, it asks the planner for
+  the next `PlanStep`: new tasks, failed tasks to retry, or `done`.
+- **`route`** sends every ready task, up to `max_parallel`, to its own `work` node with LangGraph's `Send`. When
+  nothing is ready and planning is over, it goes to `synthesize`.
+- **`work`** runs one task: a worker loop with its own prompt, tools and step limit.
+- **`synthesize`** writes the answer from every result, citing tasks as `[task-id]`. Only its tokens stream to
+  clients.
+
+So the LangGraph graph has four nodes, while the *task graph*, the thing the planner builds, can have any shape
+the limits allow. Keeping the two apart is the central design choice. LangGraph gives parallel fan-out and
+cancellation points. `TaskGraph` (plain Python, no LangGraph) holds every rule about what the planner may do.
+Because of that split, the rules are unit-tested without a model and the executor stays small.
+
+## Components
+
+| Module | Responsibility |
+| --- | --- |
+| `dynamic/spec.py` | `ResearchAgent`, `Worker`, `GraphLimits`: declared up front, validated at construction |
+| `dynamic/plan.py` | `TaskSpec` / `PlanStep` (the planner's output schema), `TaskNode`, `TaskGraph` and its acceptance rules, export to JSON / Mermaid / outline |
+| `dynamic/executor.py` | `ResearchRun`: the LangGraph graph above, prompts, the worker loop, restore after a crash |
+| `dynamic/replay.py` | `graph_from_events`: rebuilds a `TaskGraph` from stored events |
+| `runtime/executor.py` | Dispatches research agents to `ResearchRun` and shares the run machinery: policy, approvals, budget, retries, tracing |
+| `evaluation/research.py` | Rule-based checks of a finished graph and its reply |
+
+## Bounding a model-designed graph
+
+The planner is a model, so its output is untrusted input. Every `PlanStep` goes through `TaskGraph.apply`, which
+accepts each task or refuses it with a reason:
+
+- **It is a DAG by construction.** A task may depend only on tasks that already exist or come earlier in the
+  same step, so a cycle cannot be expressed. No cycle detection is needed.
+- **Size and shape are capped:**
+  - `max_tasks` in total;
+  - `max_new_per_round`;
+  - `max_depth`, where depth is 1 + the deepest dependency;
+  - `max_rounds` of planning;
+  - `max_parallel` workers at once;
+  - `worker_max_steps` model turns per task;
+  - `task_max_tokens` per task.
+- **It does no busywork.** Duplicate ids, repeated questions, unknown workers and unknown dependencies are refused.
+  Planning ends when the planner says `done`, when a round adds nothing new, or when the rounds run out.
+- **Refusals are feedback.** Refused tasks, with their reasons, are shown to the planner in its next round, so a
+  model can correct itself instead of failing the run.
+
+On top of the graph rules, every worker runs under the same governance as any agent: the `Policy`, approvals, the
+loop guard, redaction, the audit log, the run deadline, the run and daily token budgets and the model concurrency
+gate. A worker only sees the toolsets its `Worker` declares.
+
+## Failure model
+
+Failures are sorted by blast radius:
+
+| Failure | Effect |
+| --- | --- |
+| Planner reply that does not parse | one repair attempt; then `PLAN_INVALID` if nothing was planned yet, otherwise answer from the results so far |
+| One malformed task in a plan | that task is refused; the rest of the plan stands |
+| Tool or model error inside a worker, steps or task tokens exhausted | that task is `failed`; dependents and synthesis are told why; the planner may `retry` it (≤ `max_retries`) or plan around it |
+| Cancel, run deadline, run budget, `MODEL_UNAVAILABLE` | the whole run stops, because every task shares them |
+| Process crash or shutdown | the run is `interrupted` (or stays `awaiting_approval`) and can be resumed |
+
+Transient model errors are retried with backoff by the shared `RetryPolicy` before they become any of the above.
+
+## Durability: events are the checkpoint
+
+A research run does not keep a LangGraph checkpoint of its inner graph. Its durable state is the event log the
+runtime already persists:
+
+- `graph_plan`, once per round: tasks added (with worker, dependencies and depth), retried and refused, the note,
+  and `done`.
+- `graph_task`, per task transition: `running`, then `done` with the result or `failed` with the reason. It is
+  emitted as soon as a task ends, not when its wave does.
+
+`graph_from_events` folds these into a `TaskGraph`. The same function serves three purposes:
+
+1. **Surfaces.** `runtime.graph(run_id)`, `tenet graph` and `GET /v1/runs/{id}/graph` show a live or finished run
+   from any process.
+2. **Recovery.** `ResearchRun.restore(events)` rebuilds the graph, the rounds and the last refusals, then
+   continues planning. Finished tasks are never redone.
+3. **Evaluation.** `observation_from_events` attaches the graph to the `Observation` that suites score.
+
+A task that was `running` when the process died needs a decision, because its worker may have acted. If every
+tool its worker can reach is `Effect.READ`, the task runs again. Otherwise it is marked failed ("the outcome of
+its actions is unknown") and the planner decides whether to plan around it. A write is never repeated blindly.
+This rule also covers an approval decided after a restart: the run resumes from its events, and the
+interrupted writer task is not replayed.
+
+Using events rather than a second checkpointer keeps one source of truth, and that source is already replicated
+to every surface. The cost is that a worker's in-progress conversation is lost on a crash. That is acceptable
+because tasks are small by design: `worker_max_steps` defaults to 6.
+
+## Concurrency
+
+Workers run on LangGraph's thread pool. Shared state is either confined to the executor thread (the `TaskGraph`,
+which is mutated only in `plan`) or protected by a lock (`UsageMeter`, `EventEmitter`, the scripted test
+provider). Parallelism is bounded twice: by `route` (`max_parallel` sends per wave) and by the runtime's model
+gate (`model_concurrency`). LangGraph's own `max_concurrency` is deliberately not used, because a value of 1
+deadlocks the fan-out.
+
+Each worker gets a copy of the run context (`dataclasses.replace`) whose emitter tags events with `task` and
+whose spans nest under `research_task {id}`. Interleaved tool events from parallel workers can therefore always
+be told apart.
+
+## Evaluation
+
+Research runs are scored like everything else in tenet: by rules over what happened, never by an LLM judge.
+`expect.research` checks:
+
+- **coverage** (`covers`): did a finished task investigate each required sub-question;
+- **shape** (`min_tasks`, `max_tasks`, `max_rounds`): the size of the investigation;
+- **reliability** (`no_failed`);
+- **attribution** (`cites`): citations name finished tasks only, and with `all` every finished task is cited;
+- **grounding** (`grounded`): every number in the answer appears in a task result.
+
+Reports add mean tasks and rounds, coverage, the share of finished tasks cited and the runs with failed tasks, so
+two planners (or two models behind the same planner) can be compared on the same suite with confidence intervals.
+
+## Testing
+
+`ScriptedProvider` answers by role: `planner`, `worker:<task-id>`, `synthesis`. Tests of parallel, dynamic runs
+are therefore deterministic whatever order the calls arrive in. Recovery tests crash a run mid-wave by copying
+its SQLite database while workers are blocked inside tools, then resume the copy in a fresh runtime.
+
+## Known limits and next steps
+
+- The planner and the workers share one provider. Per-role models (a strong planner with cheap workers) would
+  be a `ResearchAgent` option.
+- Tasks are independent units. Sharing scratch memory between workers is not supported: results flow only along
+  dependencies and through the planner.
+- `max_parallel` is per run. A global cap on workers across runs is the model gate's job today.

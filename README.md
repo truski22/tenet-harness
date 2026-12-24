@@ -149,8 +149,6 @@ plan ──► work (task a) ──┐          a ─┐
   reason, and whether planning is done. `graph_task` is emitted per task: `running`, then `done` with the result
   in `text`, or `failed`. Spans `research_plan`, `research_task {id}` and `research_synthesis` nest the model and
   tool spans of each step.
-- **Limitation.** A research run that is waiting for an approval when the runtime stops is not resumed after a
-  restart (ordinary runs are); see `PLAN.md` (D4).
 
 **When things go wrong.**
 
@@ -178,6 +176,20 @@ long after, in any process:
 
 [`examples/research_agent.py`](examples/research_agent.py) runs offline. A disputed finding makes its planner add
 a second round.
+
+**Evaluating research runs.** Add an `expect.research` block to a suite case. The checks are rules over the graph
+the run built and its reply, with no LLM judge:
+
+- `covers`: regexes for the sub-questions a finished task must investigate.
+- `min_tasks`, `max_tasks`, `max_rounds`, `no_failed`.
+- `cites: true|all`: citations name finished tasks, and with `all` every finished task is cited.
+- `grounded`: every number in the reply appears in a task result.
+
+Reports add the research coverage, the share of finished tasks cited, mean tasks and rounds, and the runs with
+failed tasks. [`examples/research_suite.yaml`](examples/research_suite.yaml):
+`tenet eval examples/research_suite.yaml --app examples/research_agent.py:app`.
+
+How it works inside, and why it is built this way: [docs/dynamic-graphs.md](docs/dynamic-graphs.md).
 
 For tests, `tenet_harness.testing.ScriptedProvider(responder)` answers each call from a function of
 `call.role`, which is `planner`, `synthesis` or `worker:<task-id>` (`agent` for ordinary runs), and of the
@@ -416,13 +428,13 @@ tenet_harness/
                 events · history · memory (background worker)
   providers/    Provider protocol · Capabilities · Ollama, OpenAI-compatible and Anthropic adapters
   routing/      Router protocol · keyword, embedding and combined routers
-  dynamic/      research agents: workers, limits, the task graph and its acceptance rules
+  dynamic/      research agents: spec (workers, limits) · plan (task graph, acceptance rules) · executor · replay
   storage/      RunStore protocol · SQLite implementation · PostgreSQL (optional `postgres` extra)
-  evaluation/   scoring · stats · report · suite (runner) · matrix (cross-provider comparison)
+  evaluation/   scoring · research (graph checks) · stats · report · suite (runner) · matrix (cross-provider)
   integrations/ Integration protocol, secrets
   telemetry.py  Tracer / Span protocols, NoopTracer · otel.py: OpenTelemetry traces and metrics (optional `otel` extra)
   testing.py    FakeProvider, InMemoryStore
-  cli.py        the `tenet` command: run · events · eval · serve · mcp
+  cli.py        the `tenet` command: run · events · graph · eval · serve · mcp
   server.py     HTTP API: runs, SSE event streams, approvals (optional `server` extra)
   mcp/          client (an MCP server's tools as a Toolset) · server (toolsets for MCP clients); `mcp` extra
 ```
