@@ -124,6 +124,13 @@ duplicate ids, repeated questions and anything past the task, depth or per-round
 
 Register it like any agent and submit runs as usual: the CLI, the HTTP API and SSE streaming work unchanged.
 
+**A model per role.** Planning and synthesis need a strong model; most tasks do not. `ResearchAgent(...,
+planner_provider=..., synthesis_provider=...)` and `Worker(..., provider=...)` give a role its own provider, and
+a role without one uses the runtime's. A worker with toolsets needs a provider that can call tools; this is
+checked when the agent is built. Every role shares the run's budget, model gate and retry policy. Each task's
+tokens are reported in `graph_task.tokens` and `TaskNode.tokens`, and evaluation reports average them, so the
+cost of a cheap-worker setup can be measured.
+
 ```text
 plan ──► work (task a) ──┐          a ─┐
      ──► work (task b) ──┼─► plan ──►   ├─► c ──► plan ... ──► synthesize
@@ -147,7 +154,7 @@ plan ──► work (task a) ──┐          a ─┐
   as `token` events, and the question and answer are added to the conversation so that follow-ups see them.
 - **Events.** `graph_plan` is emitted per round: tasks added with their depth and worker, tasks refused with the
   reason, and whether planning is done. `graph_task` is emitted per task: `running`, then `done` with the result
-  in `text`, or `failed`. Spans `research_plan`, `research_task {id}` and `research_synthesis` nest the model and
+  in `text`, or `failed`, both with the attempt's `tokens`. Spans `research_plan`, `research_task {id}` and `research_synthesis` nest the model and
   tool spans of each step.
 
 **When things go wrong.**

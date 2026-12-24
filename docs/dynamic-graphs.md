@@ -64,6 +64,25 @@ On top of the graph rules, every worker runs under the same governance as any ag
 loop guard, redaction, the audit log, the run deadline, the run and daily token budgets and the model concurrency
 gate. A worker only sees the toolsets its `Worker` declares.
 
+## A model per role
+
+The roles do not need the same model. Planning (decomposing a question, judging whether results suffice) and
+synthesis (writing a cited answer) benefit from a strong model. Most worker tasks (search, extract, summarise)
+do not. Each role resolves its provider through `ResearchAgent.provider_for(role, default)`:
+`planner_provider`, `synthesis_provider`, `Worker.provider`, or the runtime's provider.
+
+Everything that protects a run stays shared across providers:
+
+- the token budgets, metered on every call whichever provider served it;
+- the model gate;
+- the retry policy;
+- cancellation and the deadline.
+
+Capabilities are checked when the agent is built: a worker with toolsets must have a provider that declares tool
+calling. Tokens are attributed to each task (`graph_task.tokens`, `TaskNode.tokens`, and the `task_tokens`
+research metric). Comparing "everything on the strong model" with "cheap workers" is therefore a suite run, not
+a guess.
+
 ## Failure model
 
 Failures are sorted by blast radius:
@@ -140,8 +159,6 @@ its SQLite database while workers are blocked inside tools, then resume the copy
 
 ## Known limits and next steps
 
-- The planner and the workers share one provider. Per-role models (a strong planner with cheap workers) would
-  be a `ResearchAgent` option.
 - Tasks are independent units. Sharing scratch memory between workers is not supported: results flow only along
   dependencies and through the planner.
 - `max_parallel` is per run. A global cap on workers across runs is the model gate's job today.
