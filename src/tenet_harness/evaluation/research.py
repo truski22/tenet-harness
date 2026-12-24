@@ -35,7 +35,8 @@ def research_metrics(graph: dict[str, Any], reply: str, covers: list[str] | None
     by_id = {task["id"]: task for task in tasks}
     metrics: dict[str, Any] = {
         "tasks": len(tasks),
-        "rounds": len(graph.get("rounds", [])),
+        "rounds": sum(entry.get("round", 1) > 0 for entry in graph.get("rounds", [])),
+        "carried": sum(task.get("round", 1) == 0 for task in tasks),
         "failed": sum(task["status"] == "failed" for task in tasks),
         "retried": sum(task.get("attempts", 1) > 1 for task in tasks),
         "max_depth": max((task["depth"] for task in tasks), default=0),

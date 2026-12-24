@@ -232,7 +232,7 @@ class GraphPlan(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    round: int = Field(ge=1)
+    round: int = Field(ge=0)  # 0: tasks carried over from the previous research run in the thread
     added: list[GraphTask] = Field(default_factory=list)
     retried: list[str] = Field(default_factory=list)
     rejected: list[GraphRejection] = Field(default_factory=list)

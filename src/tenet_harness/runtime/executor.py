@@ -13,6 +13,7 @@ from langgraph.graph import MessagesState
 
 from ..agents import AgentDefinition, Registry
 from ..dynamic.executor import ResearchRun
+from ..dynamic.replay import graph_from_events
 from ..dynamic.spec import ResearchAgent
 from ..errors import BudgetExceeded, Cancelled, LoopDetected, ModelUnavailable, PlanningFailed, Suspended
 from ..events import StoredEvent, load_events
@@ -173,7 +174,12 @@ class RunExecutor:
             base_prompt = prompt
         if isinstance(agent, ResearchAgent) and not policy_reply:
             # Any resumption (crash, shutdown, approval decided after a restart) continues from the events.
-            reply = self._research(agent, request, context, meter, previous, resumed=resume is not None)
+            prior = next(
+                (m.id for m in reversed(history[:turn]) if isinstance(m, HumanMessage) and m.id), None
+            )
+            reply = self._research(
+                agent, request, context, meter, previous, resumed=resume is not None, prior_run=prior
+            )
             self._record_turn(config, request, reply)
             return reply, previous
         toolsets = {ts.id: ts for ts in agent.toolsets if ts.always_on or ts.available()}
@@ -217,6 +223,7 @@ class RunExecutor:
         meter: UsageMeter,
         previous: str,
         resumed: bool = False,
+        prior_run: str | None = None,
     ) -> str:
         """Run a research agent: the model builds a task graph and works through it (see ``dynamic``)."""
 
@@ -244,13 +251,20 @@ class RunExecutor:
             usage=lambda: (meter.total, meter.limit),
         )
         if resumed:
-            events: list[StoredEvent] = []
-            while page := load_events(
-                self.store.events(request.run_id, events[-1].sequence if events else 0)
-            ):
-                events += page
-            run.restore(events)
+            run.restore(self._all_events(request.run_id))
+        elif (
+            prior_run
+            and agent.limits.carry_over
+            and (earlier := graph_from_events(self._all_events(prior_run)))
+        ):
+            run.carry(earlier, prior_run)
         return run.execute(request.text)
+
+    def _all_events(self, run_id: str) -> list[StoredEvent]:
+        events: list[StoredEvent] = []
+        while page := load_events(self.store.events(run_id, events[-1].sequence if events else 0)):
+            events += page
+        return events
 
     def _record_turn(self, config: RunnableConfig, request: RunRequest, reply: str) -> None:
         """Add a research turn to the conversation, so follow-up messages see the question and the answer."""
