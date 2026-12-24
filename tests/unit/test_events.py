@@ -43,6 +43,10 @@ def test_each_model_round_trips_through_json(kind):
             "data": {"approval_id": "a1", "effect": "write"},
         },
         "approval_resolved": {"name": "close", "status": "approved", "data": {"approval_id": "a1"}},
+        "model_retry": {
+            "message": "retrying",
+            "data": {"attempt": 1, "delay": 0.5, "error_type": "Overloaded"},
+        },
     }
     payload = {**HEADER, "type": kind, **required, **samples.get(kind, {})}
     event = parse_event(payload)
