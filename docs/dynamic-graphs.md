@@ -129,6 +129,19 @@ Using events rather than a second checkpointer keeps one source of truth, and th
 to every surface. The cost is that a worker's in-progress conversation is lost on a crash. That is acceptable
 because tasks are small by design: `worker_max_steps` defaults to 6.
 
+## Follow-ups: a conversation of graphs
+
+Research is iterative: the second question usually builds on the first. A follow-up run looks up the previous
+research run of the thread (its user message carries the run id) and rebuilds that run's graph from its
+events. It then carries the last `carry_over` finished tasks into the new graph as round 0:
+
+- the tasks are finished and independent, keeping their results and sources;
+- their old dependencies are dropped, because their results are self-contained now;
+- they do not count against `max_tasks`, so carrying knowledge never starves new work;
+- they are recorded as a round-0 `graph_plan` plus `graph_task` events, so replay, recovery, the UI and
+  evaluation see them like any other task. A resumed run restores them from its own events and does not carry
+  them again.
+
 ## Provenance
 
 Citations of tasks (`[task-id]`) say *which part of the investigation* a claim comes from. Sources say *where

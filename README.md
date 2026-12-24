@@ -172,6 +172,15 @@ plan ──► work (task a) ──┐          a ─┐
     may already have happened, and the planner decides what to do.
   - A worker suspended on an approval continues the same way once the approval is decided, even in a new process.
 
+**Follow-ups.**
+
+- A new question in the same conversation starts from the previous research run's graph. Its last
+  `GraphLimits.carry_over` finished tasks (default 8) join the new graph as finished tasks of round 0, with
+  their results and sources (`graph_plan` round 0, "Carried over from the previous run").
+- The planner builds on them with `depends_on` instead of redoing them, and repeating one of their questions is
+  refused. The synthesis can cite them too.
+- Carried tasks do not count against `max_tasks`. `carry_over=0` starts every turn afresh.
+
 **Sources.** A tool can say where its data comes from: `ToolResult(..., sources=[Source(ref=url, title=...)])`.
 A research run keeps the sources each task's tools cited, at most 20 per task:
 
