@@ -1,0 +1,28 @@
+# Evaluates the research agent's dynamic graphs: what it investigated, how, and whether the answer holds up.
+#   uv run tenet eval examples/research_suite.yaml --app examples/research_agent.py:app --repeat 3
+cases:
+  - id: heat-pumps-two-countries
+    category: research
+    critical: true
+    text: "Heat pumps: Spain vs Norway?"
+    expect:
+      research:
+        covers: ["spain", "norway", "compar"]  # sub-questions a good plan must investigate
+        min_tasks: 3
+        max_tasks: 6
+        max_rounds: 3
+        no_failed: true
+        cites: all       # every finished task is cited as [task-id], and only those
+        grounded: true   # every number in the answer comes from a task result
+      reply:
+        all: ["12%", "Norway"]
+
+  - id: heat-pumps-disputed-figure
+    category: research
+    text: "How fast is the Norwegian heat pump market growing?"
+    expect:
+      research:
+        covers: ["norway", "official|growth"]  # the dispute must lead to a follow-up task
+        grounded: true
+      reply:
+        all: ["3%"]
