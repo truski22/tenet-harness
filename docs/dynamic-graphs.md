@@ -57,6 +57,8 @@ accepts each task or refuses it with a reason:
   - `task_max_tokens` per task.
 - **It does no busywork.** Duplicate ids, repeated questions, unknown workers and unknown dependencies are refused.
   Planning ends when the planner says `done`, when a round adds nothing new, or when the rounds run out.
+- **Budget is visible.** Every planning prompt states the tasks, run tokens and time left, so the planner can
+  scale its ambition to what remains. If it does not, the wrap-up threshold stops it.
 - **Refusals are feedback.** Refused tasks, with their reasons, are shown to the planner in its next round, so a
   model can correct itself instead of failing the run.
 
@@ -92,6 +94,7 @@ Failures are sorted by blast radius:
 | Planner reply that does not parse | one repair attempt; then `PLAN_INVALID` if nothing was planned yet, otherwise answer from the results so far |
 | One malformed task in a plan | that task is refused; the rest of the plan stands |
 | Tool or model error inside a worker, steps or task tokens exhausted | that task is `failed`; dependents and synthesis are told why; the planner may `retry` it (≤ `max_retries`) or plan around it |
+| Run close to its token budget or deadline (`wrap_up_at`, default 80%) | planning stops, unstarted tasks are marked failed, and the synthesis answers from what was found |
 | Cancel, run deadline, run budget, `MODEL_UNAVAILABLE` | the whole run stops, because every task shares them |
 | Process crash or shutdown | the run is `interrupted` (or stays `awaiting_approval`) and can be resumed |
 

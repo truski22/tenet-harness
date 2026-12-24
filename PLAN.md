@@ -37,7 +37,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
         doc for dynamic graphs
   - [x] D6 — Per-role models: planner, synthesis and each worker may use their own provider (strong planner,
         cheap workers), validated against capabilities; tokens reported per task in events, graph and evals
-  - [ ] D7 — Budget-aware planning: the planner sees what is left (tasks, rounds, tokens, time) and a run close to
+  - [x] D7 — Budget-aware planning: the planner sees what is left (tasks, rounds, tokens, time) and a run close to
         its token budget or deadline stops planning and answers from what it has instead of failing
 - [ ] Day 18 — Dockerfile and docker-compose example (server + Postgres), image build in CI
 - [ ] Day 19 — Helm chart, linted in CI
