@@ -128,6 +128,15 @@ Using events rather than a second checkpointer keeps one source of truth, and th
 to every surface. The cost is that a worker's in-progress conversation is lost on a crash. That is acceptable
 because tasks are small by design: `worker_max_steps` defaults to 6.
 
+## Provenance
+
+Citations of tasks (`[task-id]`) say *which part of the investigation* a claim comes from. Sources say *where
+the facts come from*. Tools attach them to their results (`ToolResult.sources`), and the worker collects them
+from its own `tool_result` events, so tools need no research-specific code. They travel with the task's
+`graph_task` event. With `list_sources`, the harness, not the model, appends them to the answer for the tasks
+the answer cites. A listed source therefore always came out of a tool call in this run. The model can omit a
+source, but it cannot invent one.
+
 ## Concurrency
 
 Workers run on LangGraph's thread pool. Shared state is either confined to the executor thread (the `TaskGraph`,
@@ -149,7 +158,8 @@ Research runs are scored like everything else in tenet: by rules over what happe
 - **shape** (`min_tasks`, `max_tasks`, `max_rounds`): the size of the investigation;
 - **reliability** (`no_failed`);
 - **attribution** (`cites`): citations name finished tasks only, and with `all` every finished task is cited;
-- **grounding** (`grounded`): every number in the answer appears in a task result.
+- **grounding** (`grounded`): every number in the answer appears in a task result;
+- **provenance** (`sourced`): every cited task rests on sources, its own or those of its dependencies.
 
 Reports add mean tasks and rounds, coverage, the share of finished tasks cited and the runs with failed tasks, so
 two planners (or two models behind the same planner) can be compared on the same suite with confidence intervals.
