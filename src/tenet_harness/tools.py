@@ -5,15 +5,28 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, SerializerFunctionWrapHandler, model_serializer
 
+from .events import Source
 from .runs import RunContext
 
 
 class ToolResult(BaseModel):
+    """What a tool returns. ``sources`` say where the data comes from (URLs, document references); research
+    runs carry them from a task's tools to its result, so answers can list them."""
+
     status: Literal["success", "clarification_required", "error"]
     data: Any = None
     message: str = ""
+    sources: list[Source] = Field(default_factory=list)
+
+    @model_serializer(mode="wrap")
+    def _without_empty_sources(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Most tools cite nothing: keep their messages, events and audit entries exactly as before.
+        data: dict[str, Any] = handler(self)
+        if not self.sources:
+            data.pop("sources", None)
+        return data
 
 
 class Effect(StrEnum):

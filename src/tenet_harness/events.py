@@ -38,6 +38,7 @@ __all__ = [
     "ResetEvent",
     "ResumedEvent",
     "RetryInfo",
+    "Source",
     "StartEvent",
     "StoredEvent",
     "SuspendedEvent",
@@ -199,6 +200,13 @@ class ModelRetryEvent(BaseEvent):
     data: RetryInfo
 
 
+class Source(BaseModel):
+    """Where a finding comes from: a URL or a document reference, with an optional title."""
+
+    ref: str = Field(min_length=1, max_length=500)
+    title: str = Field(default="", max_length=300)
+
+
 class GraphTask(BaseModel):
     """A task the planner added to a research graph."""
 
@@ -248,6 +256,7 @@ class GraphTaskEvent(BaseEvent):
     text: str | None = None
     message: str | None = None
     tokens: int | None = None  # model tokens the attempt used (reported by the provider, else estimated)
+    sources: list[Source] | None = None  # what the task's tools cited, for a finished task
 
 
 class ApprovalRequiredEvent(BaseEvent):
