@@ -151,7 +151,7 @@ class TaskGraph:
     def _refusal(self, spec: TaskSpec, accepted_now: int, questions: dict[str, str]) -> str | None:
         if spec.id in self.tasks:
             return "duplicate id"
-        if len(self.tasks) >= self.limits.max_tasks:
+        if self.counted >= self.limits.max_tasks:
             return f"task limit reached ({self.limits.max_tasks})"
         if accepted_now >= self.limits.max_new_per_round:
             return f"too many new tasks this round (limit {self.limits.max_new_per_round})"
@@ -189,6 +189,11 @@ class TaskGraph:
     def dependency_results(self, node: TaskNode) -> list[TaskNode]:
         return [self.tasks[d] for d in node.spec.depends_on]
 
+    @property
+    def counted(self) -> int:
+        """Tasks that count against ``max_tasks``: those planned in this run, not those carried over."""
+        return sum(node.round > 0 for node in self.tasks.values())
+
     def outline(self) -> str:
         """The graph so far as the planner and the synthesis read it."""
         if not self.tasks:
@@ -196,7 +201,8 @@ class TaskGraph:
         lines = []
         for node in self.tasks.values():
             after = f" (after {', '.join(node.spec.depends_on)})" if node.spec.depends_on else ""
-            lines.append(f"- [{node.status}] {node.id} ({node.worker}){after}: {node.spec.question}")
+            origin = ", earlier turn" if node.round == 0 else ""
+            lines.append(f"- [{node.status}] {node.id} ({node.worker}{origin}){after}: {node.spec.question}")
             if node.status == "done":
                 lines.append("  result: " + node.result.replace("\n", "\n  "))
                 if node.sources:

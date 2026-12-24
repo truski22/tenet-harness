@@ -212,11 +212,42 @@ class ResearchRun:
             spec = TaskSpec.model_validate(node.spec.model_dump())
             self.graph.tasks[node.id] = replace(node, spec=spec)
         self.graph.rounds = list(replayed.rounds)
-        self.rounds = len(replayed.rounds)
+        self.rounds = sum(entry["round"] > 0 for entry in replayed.rounds)
         self.planning_done = any(entry["done"] for entry in replayed.rounds)
         if replayed.rounds:
             self.last_rejections = [Rejection(r["id"], r["reason"]) for r in replayed.rounds[-1]["rejected"]]
         self.interrupted = [node for node in self.graph.tasks.values() if node.status == "running"]
+
+    def carry(self, previous: TaskGraph, run_id: str) -> None:
+        """Start from the finished tasks of the previous research run in the conversation.
+
+        The last ``carry_over`` finished tasks join the graph as finished, independent tasks of round 0 with
+        their results and sources, so the planner can build on them (``depends_on``) instead of redoing them,
+        and the synthesis can cite them. They do not count against ``max_tasks``.
+        """
+        done = [node for node in previous.tasks.values() if node.status == "done"]
+        chosen = done[-self.limits.carry_over :] if self.limits.carry_over else []
+        if not chosen:
+            return
+        for old in chosen:
+            spec = TaskSpec.model_validate({**old.spec.model_dump(), "depends_on": []})
+            self.graph.tasks[old.id] = TaskNode(
+                spec, old.worker, 0, 1, status="done", result=old.result, sources=list(old.sources)
+            )
+        note = f"Carried over from the previous run ({run_id})."
+        self.graph.rounds.append(
+            {"round": 0, "note": note, "added": [n.id for n in chosen], "rejected": [], "done": False}
+        )
+        carried = [self.graph.tasks[n.id] for n in chosen]
+        self.context.emit(
+            "graph_plan",
+            message=note,
+            data={"round": 0, "added": [self._task_event(n) for n in carried], "rejected": [], "done": False},
+        )
+        for node in carried:
+            self.context.emit(
+                "graph_task", name=node.id, status="done", text=node.result, sources=node.sources or None
+            )
 
     def _settle_interrupted(self) -> None:
         for node in self.interrupted:
@@ -368,7 +399,7 @@ class ResearchRun:
     def _budget(self) -> str:
         """What is left, as the planner sees it."""
         used, limit = self.usage()
-        parts = [f"{self.limits.max_tasks - len(self.graph.tasks)} of {self.limits.max_tasks} tasks left"]
+        parts = [f"{self.limits.max_tasks - self.graph.counted} of {self.limits.max_tasks} tasks left"]
         if limit is not None:
             parts.append(f"about {used} of {limit} run tokens used")
         parts.append(f"{max(0, round(self.context.deadline - monotonic()))} s of run time left")
@@ -418,7 +449,7 @@ class ResearchRun:
         rules = PLANNER_RULES.format(
             workers=workers,
             new=limits.max_new_per_round,
-            left=limits.max_tasks - len(self.graph.tasks),
+            left=limits.max_tasks - self.graph.counted,
             depth=limits.max_depth,
             round=self.rounds,
             rounds=limits.max_rounds,
