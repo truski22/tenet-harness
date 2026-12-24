@@ -22,7 +22,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
 - [x] Day 14 — OpenTelemetry metrics: tokens, latency, tool outcomes
 - [x] Day 15 — Postgres `RunStore` (optional extra)
 - [x] Day 16 — Store contract suite runs on in-memory, SQLite and Postgres; Postgres service in CI
-- [ ] Day 17 — Provider retries with backoff for transient errors, and timeouts
+- [x] Day 17 — Provider retries with backoff for transient errors, and timeouts
 - [ ] Day 18 — Dockerfile and docker-compose example (server + Postgres), image build in CI
 - [ ] Day 19 — Helm chart, linted in CI
 - [ ] Day 20 — Architecture doc, CHANGELOG, README roadmap update, release 0.2.0
