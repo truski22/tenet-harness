@@ -36,7 +36,8 @@ def summarize(cases: list[dict[str, Any]]) -> dict[str, Any]:
         rows = [run["passed"] for case, run in runs if case["category"] == name]
         categories[name] = {"runs": len(rows), "pass_at_1": round(sum(rows) / len(rows), 3)}
     seconds = [run["seconds"] for _, run in runs]
-    return {
+    research = [run["research"] for _, run in runs if run.get("research")]
+    summary = {
         "cases": len(cases),
         "runs": len(runs),
         "pass_at_1": round(passed / len(runs), 3) if runs else 0.0,
@@ -59,6 +60,26 @@ def summarize(cases: list[dict[str, Any]]) -> dict[str, Any]:
         },
         "by_category": categories,
         "per_case": per_case,
+    }
+    if research:
+        summary["research"] = _research_summary(research)
+    return summary
+
+
+def _research_summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Averages over the research runs of a suite: how big the graphs were and how well they did."""
+
+    def average(key: str) -> float | None:
+        values = [run[key] for run in runs if run.get(key) is not None]
+        return round(mean(values), 3) if values else None
+
+    return {
+        "runs": len(runs),
+        "mean_tasks": average("tasks"),
+        "mean_rounds": average("rounds"),
+        "coverage": average("coverage"),
+        "cited_share": average("cited_share"),
+        "runs_with_failed_tasks": sum(run["failed"] > 0 for run in runs),
     }
 
 
@@ -120,6 +141,16 @@ def render_markdown(report: dict[str, Any], comparison: dict[str, Any] | None = 
         f"| Runs with ungrounded numbers | {s['ungrounded_runs']} |",
         f"| Latency mean / p50 / p95 | {s['latency_seconds']['mean']}s / "
         f"{s['latency_seconds']['p50']}s / {s['latency_seconds']['p95']}s |",
+    ]
+    if research := s.get("research"):
+        lines += [
+            f"| Research runs: mean tasks / mean planning rounds | {research['mean_tasks']} / "
+            f"{research['mean_rounds']} |",
+            f"| Research coverage (required sub-questions investigated) | {pct(research['coverage'])} |",
+            f"| Finished tasks cited in the reply | {pct(research['cited_share'])} |",
+            f"| Research runs with failed tasks | {research['runs_with_failed_tasks']} |",
+        ]
+    lines += [
         "",
         "| Category | Runs | pass@1 |",
         "| --- | --- | --- |",
