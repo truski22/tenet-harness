@@ -1,6 +1,7 @@
 """Deterministic fakes for testing agents without a real model or database. Part of the public API."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from threading import Lock
 from typing import Any
 
@@ -48,6 +49,95 @@ class FakeProvider:
 
     def chat(self, structured: bool = False) -> FakeModel:
         return FakeModel([AIMessage(content='{"facts": []}')]) if structured else self.model_instance
+
+
+Responder = Callable[["ScriptedCall"], "AIMessage | Exception | str"]
+
+
+@dataclass(frozen=True)
+class ScriptedCall:
+    """One model call as a :class:`ScriptedProvider` responder sees it.
+
+    ``role`` is ``planner`` or ``synthesis`` for research runs, ``worker:<task-id>`` for a research task, and
+    ``agent`` for ordinary runs. ``tools`` are the names of the tools bound to the model, ``structured`` tells
+    a JSON call (``chat(structured=True)``) apart, and ``text`` is the last message's text.
+    """
+
+    role: str
+    messages: list[BaseMessage]
+    tools: tuple[str, ...]
+    structured: bool
+
+    @property
+    def text(self) -> str:
+        content = self.messages[-1].content if self.messages else ""
+        return content if isinstance(content, str) else ""
+
+    @property
+    def tool_results(self) -> list[str]:
+        """Contents of the tool messages answered since the model's last turn, oldest first."""
+        results: list[str] = []
+        for message in reversed(self.messages):
+            if message.type != "tool":
+                break
+            results.insert(0, message.content if isinstance(message.content, str) else "")
+        return results
+
+
+def prompt_role(messages: Sequence[BaseMessage]) -> str:
+    first = messages[0].id if messages else None
+    if first == "tenet-planner":
+        return "planner"
+    if first == "tenet-synthesis":
+        return "synthesis"
+    if first and first.startswith("tenet-worker:"):
+        return "worker:" + first.split(":", 1)[1]
+    return "agent"
+
+
+class ScriptedModel:
+    """Chat model that asks a responder function what to answer. Safe to call from parallel workers."""
+
+    def __init__(self, provider: "ScriptedProvider", tools: tuple[str, ...] = (), structured: bool = False):
+        self.provider, self.tools, self.structured = provider, tools, structured
+
+    def bind_tools(self, tools: Sequence[Any]) -> "ScriptedModel":
+        names = tuple(t["name"] if isinstance(t, dict) else str(getattr(t, "name", t)) for t in tools)
+        return ScriptedModel(self.provider, names, self.structured)
+
+    def invoke(self, messages: list[BaseMessage]) -> AIMessage:
+        call = ScriptedCall(prompt_role(messages), list(messages), self.tools, self.structured)
+        with self.provider.lock:
+            self.provider.calls.append(call)
+        answer = self.provider.responder(call)
+        if isinstance(answer, Exception):
+            raise answer
+        return AIMessage(content=answer) if isinstance(answer, str) else answer
+
+
+class ScriptedProvider:
+    """A provider whose answers come from ``responder(call)``, chosen by role and content, not call order.
+
+    Research runs call the model from parallel workers in an order that varies between runs; a responder
+    keyed on ``call.role`` (and ``call.text``) keeps such tests deterministic. A responder may return a
+    string, an ``AIMessage`` (with ``tool_calls`` to call tools) or an exception to raise. Every call is
+    recorded in ``calls``.
+    """
+
+    def __init__(self, responder: Responder, capabilities: Capabilities | None = None) -> None:
+        self.responder = responder
+        self.model = "scripted"
+        self.calls: list[ScriptedCall] = []
+        self.lock = Lock()
+        if capabilities is not None:
+            self.capabilities = capabilities
+
+    def chat(self, structured: bool = False) -> ScriptedModel:
+        return ScriptedModel(self, structured=structured)
+
+    def roles(self) -> list[str]:
+        with self.lock:
+            return [call.role for call in self.calls]
 
 
 class InMemoryStore:

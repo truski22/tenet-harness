@@ -1,5 +1,6 @@
 """Emission for one run, with token coalescing. The event models live in :mod:`tenet_harness.events`."""
 
+from threading import Lock
 from time import monotonic
 from typing import Any
 
@@ -17,8 +18,13 @@ class EventEmitter:
         self.store, self.run_id, self.thread_id = store, run_id, thread_id
         self._pending = ""
         self._last_token = monotonic()
+        self._lock = Lock()  # research runs emit from parallel workers
 
     def __call__(self, kind: str, **kwargs: Any) -> None:
+        with self._lock:
+            self._emit(kind, kwargs)
+
+    def _emit(self, kind: str, kwargs: dict[str, Any]) -> None:
         if kind == "token":
             self._pending += kwargs["text"]
             if len(self._pending) < 64 and monotonic() - self._last_token < 0.05:
