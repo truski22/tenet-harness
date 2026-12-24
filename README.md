@@ -152,6 +152,21 @@ plan ──► work (task a) ──┐          a ─┐
 - **Limitation.** A research run that is waiting for an approval when the runtime stops is not resumed after a
   restart (ordinary runs are); see `PLAN.md` (D4).
 
+**When things go wrong.**
+
+- **Bad plans.** A malformed task is refused on its own, with the validation error as the reason. The valid tasks in
+  the same reply still run, and the planner sees the refusal in its next round. A reply with no readable plan gets
+  one repair attempt.
+- **Failed tasks.** A failed task (an exception, `worker_max_steps` used up, or more than
+  `GraphLimits(task_max_tokens=...)` tokens) fails alone. The planner can list it in `"retry"` (at most
+  `max_retries` times, `graph_plan.data.retried`) or replace it with a task asked differently.
+- **Crashes, stops and restarts.** Finished tasks are recorded as soon as they end. After a crash or a stop:
+  - `runtime.resume_research(run_id)` (`POST /v1/runs/{id}/resume`) continues an `interrupted` research run from
+    its events. Finished work is kept.
+  - A task that was running runs again if its worker only reads. Otherwise it is marked failed, because its actions
+    may already have happened, and the planner decides what to do.
+  - A worker suspended on an approval continues the same way once the approval is decided, even in a new process.
+
 **Seeing the graph.** The events are the record, so the graph can be rebuilt at any time, while the run is going or
 long after, in any process:
 
@@ -311,6 +326,7 @@ curl -H "$H" -d '{"actor": "alice", "note": "checked"}' localhost:8080/v1/approv
 | `POST /v1/runs` | `202` and the run record plus `events_url`; body `{"text", "agent_id"?, "thread_id"?, "run_id"?}`. Missing ids are generated, `agent_id` defaults to the app's agent. Resubmitting the same run id and text is idempotent (`200`) |
 | `GET /v1/runs/{id}` | the run record: status, token usage |
 | `GET /v1/runs/{id}/events?after=` | `text/event-stream`: one frame per event (`id:` is the sequence number, `event:` the type, `data:` the JSON event), until the run is no longer active |
+| `POST /v1/runs/{id}/resume` | `202` and the run: continues an `interrupted` research run from its events. `409 NOT_RESUMABLE` otherwise |
 | `POST /v1/runs/{id}/cancel` | `{"run_id", "cancelling"}`; `202` when an active run was asked to stop |
 | `GET /v1/runs/{id}/graph?format=` | the task graph of a research run, rebuilt from its events: `{"run_id", "tasks", "rounds", "mermaid"}`, or Mermaid text with `format=mermaid`. `404 NOT_A_RESEARCH_RUN` for other runs |
 | `GET /v1/approvals?status=&run_id=` | `{"approvals": [...]}`, oldest first, arguments already redacted |
