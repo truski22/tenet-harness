@@ -16,6 +16,7 @@ import operator
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from time import monotonic
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, SystemMessage
@@ -57,6 +58,7 @@ How to plan:
   checking; set "done": true (with no tasks) when the results are enough to answer.
 - A failed task can be run again by listing its id in "retry" (at most {retries} time(s) per task), or
   replaced by a new task asked differently.
+- Mind the budget shown with the graph: when little is left, add only what is essential, or finish.
 
 Workers:
 {workers}
@@ -169,11 +171,15 @@ class ResearchRun:
         check_budget: Callable[[], None],
         bind_tools: ToolBinder,
         previous: str = "",
+        usage: Callable[[], tuple[int, int | None]] = lambda: (0, None),
     ):
         self.agent, self.provider, self.context = agent, provider, context
         self.invoke, self.add_usage = invoke, add_usage
         self.check_budget, self.bind_tools = check_budget, bind_tools
         self.previous = previous
+        self.usage = usage
+        self.started = monotonic()
+        self.wrapped_up = False
         self.limits = agent.limits
         self.graph = TaskGraph(self.limits, tuple(w.id for w in agent.workers))
         self.rounds = 0
@@ -271,6 +277,8 @@ class ResearchRun:
         for outcome in finished[state.get("applied", 0) :]:
             node = self.graph.finish(outcome["id"], outcome.get("result", ""), outcome.get("error", ""))
             node.tokens += self.task_tokens.get(node.id, 0)
+        if self.graph.tasks and not self.wrapped_up and (reason := self._wrap_up_reason()):
+            self._wrap_up(reason)
         if not self.graph.ready() and not self.planning_done and self.rounds < self.limits.max_rounds:
             self._plan_round()
         return {"applied": len(finished)}
@@ -327,6 +335,47 @@ class ResearchRun:
 
     # --- planning ------------------------------------------------------------------------------
 
+    def _budget(self) -> str:
+        """What is left, as the planner sees it."""
+        used, limit = self.usage()
+        parts = [f"{self.limits.max_tasks - len(self.graph.tasks)} of {self.limits.max_tasks} tasks left"]
+        if limit is not None:
+            parts.append(f"about {used} of {limit} run tokens used")
+        parts.append(f"{max(0, round(self.context.deadline - monotonic()))} s of run time left")
+        return "; ".join(parts)
+
+    def _wrap_up_reason(self) -> str:
+        """Why the run should stop planning and answer now, or "" while it can go on."""
+        share = self.limits.wrap_up_at
+        used, limit = self.usage()
+        if limit is not None and used >= share * limit:
+            return f"the run has used {used} of its {limit} tokens"
+        total = self.context.deadline - self.started
+        if total > 0 and monotonic() - self.started >= share * total:
+            return f"{max(0, round(self.context.deadline - monotonic()))} s of run time are left"
+        return ""
+
+    def _wrap_up(self, reason: str) -> None:
+        """Stop planning and starting tasks; the synthesis answers from what was found."""
+        self.wrapped_up = self.planning_done = True
+        note = f"Wrapping up: {reason}."
+        skipped = [node for node in self.graph.tasks.values() if node.status == "pending"]
+        for node in skipped:
+            self.graph.finish(
+                node.id, error="Not started: the run was wrapping up to stay within its budget."
+            )
+            self.context.emit("graph_task", name=node.id, status="failed", message=node.error)
+        self.rounds += 1
+        self.graph.rounds.append(
+            {"round": self.rounds, "note": note, "added": [], "rejected": [], "done": True}
+        )
+        self.context.emit(
+            "graph_plan",
+            message=note,
+            data={"round": self.rounds, "added": [], "rejected": [], "done": True},
+        )
+        log.info("Research run %s wraps up: %s", self.context.run_id, reason)
+
     def _plan_round(self) -> None:
         context, limits = self.context, self.limits
         self.rounds += 1
@@ -352,9 +401,10 @@ class ResearchRun:
         if self.last_rejections:
             lines = "\n".join(f"- {r.task_id}: {r.reason}" for r in self.last_rejections)
             feedback = f"\n\nRefused last round:\n{lines}"
+        budget = f"\n\nBudget: {self._budget()}."
         prompt: list[BaseMessage] = [
             SystemMessage(content=_join(self.domain, rules, self.agent.planner_instructions), id=PLANNER),
-            HumanMessage(content=f"{request}\n\nGraph so far:\n{self.graph.outline()}{feedback}"),
+            HumanMessage(content=f"{request}\n\nGraph so far:\n{self.graph.outline()}{feedback}{budget}"),
         ]
         attributes = {"tenet.graph.round": self.rounds}
         with context.tracer.span("research_plan", attributes, parent=context.span) as span:

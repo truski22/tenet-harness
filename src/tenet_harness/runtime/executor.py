@@ -241,6 +241,7 @@ class RunExecutor:
             check_budget=meter.check,
             bind_tools=bind_tools,
             previous=previous,
+            usage=lambda: (meter.total, meter.limit),
         )
         if resumed:
             events: list[StoredEvent] = []

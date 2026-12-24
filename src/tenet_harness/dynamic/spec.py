@@ -21,7 +21,8 @@ class GraphLimits:
     worked on at the same time, ``worker_max_steps`` the model turns one task may take, and ``result_chars``
     how much of each result the planner and the synthesis see. ``task_max_tokens`` caps the model tokens of
     one task (the run budget still caps them all), and ``max_retries`` is how many times the planner may run a
-    failed task again.
+    failed task again. Once the run has used ``wrap_up_at`` of its token budget or of its time, it stops
+    planning and starting tasks and answers from what it has, instead of failing at the hard limit.
     """
 
     max_tasks: int = 12
@@ -33,6 +34,7 @@ class GraphLimits:
     result_chars: int = 4000
     task_max_tokens: int | None = None
     max_retries: int = 1
+    wrap_up_at: float = 0.8
 
     def __post_init__(self) -> None:
         for name in (
@@ -47,6 +49,8 @@ class GraphLimits:
                 raise ValueError(f"{name} must be at least 1.")
         if self.task_max_tokens is not None and self.task_max_tokens < 1:
             raise ValueError("task_max_tokens must be at least 1.")
+        if not 0 < self.wrap_up_at <= 1:
+            raise ValueError("wrap_up_at must be in (0, 1].")
         if self.max_retries < 0:
             raise ValueError("max_retries must not be negative.")
         if self.result_chars < 200:
