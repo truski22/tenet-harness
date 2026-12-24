@@ -129,6 +129,19 @@ Using events rather than a second checkpointer keeps one source of truth, and th
 to every surface. The cost is that a worker's in-progress conversation is lost on a crash. That is acceptable
 because tasks are small by design: `worker_max_steps` defaults to 6.
 
+## Plan review
+
+A plan is the cheapest point at which a person can steer research: before any tokens or tool calls are spent on
+the wrong questions. `review_plan` turns the first plan into an approval request through the same
+`ApprovalBroker` that guards risky tool calls, so there is one queue, one API and one audit trail:
+
+- `ApprovalBroker.review()` is the non-tool form of `request()`, and it returns the decision with its note.
+- A rejection is feedback, not failure. The rejected tasks are marked failed with the note, and the planner sees
+  it next round.
+- The review's call id is non-empty, so startup recovery treats it as resumable. A decision made while the run
+  is suspended is applied with `settle_review()` after the graph has been rebuilt from events. An approval
+  already recorded in the events is never asked again.
+
 ## Follow-ups: a conversation of graphs
 
 Research is iterative: the second question usually builds on the first. A follow-up run looks up the previous

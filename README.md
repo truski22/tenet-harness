@@ -172,6 +172,16 @@ plan ──► work (task a) ──┐          a ─┐
     may already have happened, and the planner decides what to do.
   - A worker suspended on an approval continues the same way once the approval is decided, even in a new process.
 
+**Plan review.** With `ResearchAgent(review_plan=True)` nothing is worked on until a person approves the plan:
+
+- The first plan becomes an approval request named `review_plan`, with effect `review` and the planned tasks as
+  `args`. It appears in `GET /v1/approvals` and is decided with `POST /v1/approvals/{id}/approve|reject`.
+- A rejection marks the tasks failed with the reviewer's note (`Rejected in review: …`) and sends the planner
+  back with that note. Its next plan is reviewed again.
+- Once a plan is approved, later rounds run without asking.
+- Reviews survive restarts like tool approvals: a review decided after a restart resumes the run from its events
+  without asking again.
+
 **Follow-ups.**
 
 - A new question in the same conversation starts from the previous research run's graph. Its last
