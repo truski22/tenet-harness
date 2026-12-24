@@ -137,6 +137,19 @@ from its own `tool_result` events, so tools need no research-specific code. They
 the answer cites. A listed source therefore always came out of a tool call in this run. The model can omit a
 source, but it cannot invent one.
 
+## Reading the web
+
+`dynamic/web.py` gives workers a guarded, dependency-free way to read pages: `fetch_page`, plus `search_web`
+over a pluggable `SearchBackend`. No search provider is bundled: each needs an account and a key, and the
+backend protocol is one method. Because the URL is chosen by a model that reads untrusted text, fetching is
+treated as an SSRF surface:
+
+- schemes are restricted, and a host allowlist is optional;
+- every redirect hop is resolved and refused if it points to a non-public address;
+- bodies, characters, redirects and time are capped, and only text content types are read.
+
+The results carry their sources, so they feed provenance directly.
+
 ## Concurrency
 
 Workers run on LangGraph's thread pool. Shared state is either confined to the executor thread (the `TaskGraph`,
