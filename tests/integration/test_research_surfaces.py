@@ -1,0 +1,217 @@
+"""The task graph of a research run, seen from outside: replay, CLI, HTTP API, example, streaming."""
+
+import io
+import json
+import runpy
+import secrets
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from starlette.testclient import TestClient
+
+from tenet_harness import RunRequest, Store
+from tenet_harness.cli import describe, load_app, main
+from tenet_harness.dynamic import graph_from_events
+from tenet_harness.events import parse_events
+from tenet_harness.server import create_app
+from tenet_harness.testing import ScriptedProvider
+
+EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
+RESEARCH = f"{EXAMPLES / 'research_agent.py'}:app"
+ECHO = f"{EXAMPLES / 'echo_agent.py'}:app"
+TOKEN = secrets.token_urlsafe(24)
+AUTH = {"Authorization": f"Bearer {TOKEN}"}
+QUESTION = "Heat pumps: Spain vs Norway?"
+
+
+def code_of(response):
+    return response.json()["error"]["code"]
+
+
+def cli(*argv):
+    out = io.StringIO()
+    return main([str(a) for a in argv], out=out, stdin=io.StringIO("")), out.getvalue()
+
+
+def test_the_example_plans_a_second_round_because_a_finding_is_disputed(capsys):
+    runpy.run_path(str(EXAMPLES / "research_agent.py"), run_name="__main__")
+    out = capsys.readouterr().out
+    assert "grew 3% according to official statistics" in out
+    assert "[compare] [norway] [norway-growth] [spain]" in out
+    assert "t_spain --> t_compare" in out and ":::done" in out
+    assert "[(1, ['spain', 'norway', 'compare']), (2, ['norway-growth']), (3, [])]" in out
+
+
+def test_cli_streams_the_graph_as_it_grows_and_prints_it_afterwards(tmp_path):
+    db = tmp_path / "r.sqlite"
+    code, out = cli("run", RESEARCH, QUESTION, "--db", db, "--run-id", "r1", "--thread", "t1")
+    lines = out.splitlines()
+    assert code == 0
+    assert lines[0] == "◆ plan round 1: +spain, +norway, +compare (after spain, norway)"
+    assert lines[1] == "  One task per country in parallel, then a comparison."
+    assert "[spain] → kb_search" in lines and "[norway] ← kb_search: success" in lines
+    assert "  ✓ compare" in lines and "◆ plan round 2: +norway-growth" in lines
+    assert "◆ plan round 3: no new tasks · planning done" in lines
+    code, mermaid = cli("graph", "r1", "--db", db)
+    assert code == 0 and mermaid.startswith("flowchart TD") and "t_norway --> t_compare" in mermaid
+    code, raw = cli("graph", "r1", "--db", db, "--format", "json")
+    data = json.loads(raw)
+    assert [t["id"] for t in data["tasks"]] == ["spain", "norway", "compare", "norway-growth"]
+    assert data["tasks"][0]["result"].startswith("Spain: heat pump sales grew 12%")
+    assert data["rounds"][1]["note"] == "Resolve the disputed figure before answering."
+    code, outline = cli("graph", "r1", "--db", db, "--format", "outline")
+    assert code == 0 and "- [done] compare (analyst) (after spain, norway)" in outline
+
+
+def test_cli_graph_errors(tmp_path, capsys):
+    db = tmp_path / "r.sqlite"
+    assert cli("graph", "r1", "--db", db)[0] == 2
+    assert "Database not found" in capsys.readouterr().err
+    cli("run", ECHO, "Say hello", "--db", db, "--run-id", "echo1")
+    assert cli("graph", "missing", "--db", db)[0] == 2
+    assert "No run 'missing'" in capsys.readouterr().err
+    assert cli("graph", "echo1", "--db", db)[0] == 2
+    assert "is not a research run" in capsys.readouterr().err
+
+
+def test_http_api_serves_the_graph_as_json_or_mermaid(tmp_path):
+    runtime = load_app(RESEARCH).runtime(Store(tmp_path / "r.sqlite"))
+    client = TestClient(create_app(runtime, token=TOKEN))
+    try:
+        runtime.submit(RunRequest(run_id="r1", thread_id="t1", agent_id="research", text=QUESTION))
+        assert runtime.wait("r1", 20)
+        response = client.get("/v1/runs/r1/graph", headers=AUTH)
+        assert response.status_code == 200
+        body = response.json()
+        assert (
+            body["run_id"] == "r1" and len(body["tasks"]) == 4 and body["mermaid"].startswith("flowchart TD")
+        )
+        assert {t["status"] for t in body["tasks"]} == {"done"}
+        text = client.get("/v1/runs/r1/graph?format=mermaid", headers=AUTH)
+        assert text.headers["content-type"].startswith("text/vnd.mermaid") and "t_spain" in text.text
+        assert code_of(client.get("/v1/runs/r1/graph?format=png", headers=AUTH)) == "INVALID_FORMAT"
+        assert code_of(client.get("/v1/runs/nope/graph", headers=AUTH)) == "RUN_NOT_FOUND"
+        assert client.get("/v1/runs/r1/graph").status_code == 401
+    finally:
+        client.close()
+        runtime.close()
+
+
+def test_a_chat_run_has_no_graph(tmp_path):
+    runtime = load_app(ECHO).runtime(Store(tmp_path / "e.sqlite"))
+    client = TestClient(create_app(runtime, token=TOKEN))
+    try:
+        runtime.submit(RunRequest(run_id="e1", thread_id="t1", agent_id="echo", text="Say hello"))
+        assert runtime.wait("e1", 10)
+        assert runtime.graph("e1") is None
+        assert code_of(client.get("/v1/runs/e1/graph", headers=AUTH)) == "NOT_A_RESEARCH_RUN"
+    finally:
+        client.close()
+        runtime.close()
+
+
+def test_replay_rebuilds_the_same_graph_from_raw_or_typed_events(tmp_path):
+    runtime = load_app(RESEARCH).runtime(Store(tmp_path / "r.sqlite"))
+    try:
+        runtime.submit(RunRequest(run_id="r1", thread_id="t1", agent_id="research", text=QUESTION))
+        assert runtime.wait("r1", 20)
+        raw = runtime.store.events("r1")
+        typed = runtime.all_events("r1")
+    finally:
+        runtime.close()
+    from_raw, from_typed = graph_from_events(raw), graph_from_events(typed)
+    assert from_raw is not None and from_typed is not None
+    assert from_raw.to_dict() == from_typed.to_dict()
+    assert from_typed.tasks["compare"].depth == 2 and from_typed.tasks["norway-growth"].round == 2
+    partial = graph_from_events(raw[: next(i for i, e in enumerate(raw) if e["type"] == "graph_task") + 1])
+    assert partial is not None and partial.tasks["spain"].status == "running"
+    assert partial.tasks["compare"].status == "pending"
+    assert graph_from_events([]) is None
+
+
+def test_failed_tasks_are_replayed_with_their_error():
+    header = {"version": 1, "run_id": "r", "thread_id": "t"}
+    events = parse_events(
+        [
+            {
+                **header,
+                "sequence": 1,
+                "type": "graph_plan",
+                "data": {"round": 1, "added": [{"id": "a", "question": "Q?", "worker": "w", "depth": 1}]},
+            },
+            {
+                **header,
+                "sequence": 2,
+                "type": "graph_task",
+                "name": "a",
+                "status": "failed",
+                "message": "boom",
+            },
+            {**header, "sequence": 3, "type": "graph_task", "name": "ghost", "status": "done"},
+        ]
+    )
+    graph = graph_from_events(events)
+    assert graph is not None and graph.tasks["a"].error == "boom" and list(graph.tasks) == ["a"]
+    assert describe(events[1]) == "  ✗ a: boom"
+
+
+class StreamingSynthesis(BaseChatModel):
+    """Streams the final answer in pieces, so research runs can be checked to stream their synthesis."""
+
+    @property
+    def _llm_type(self) -> str:
+        return "streaming-synthesis"
+
+    def _generate(
+        self, messages: list[BaseMessage], stop=None, run_manager=None, **kwargs: Any
+    ) -> ChatResult:
+        return ChatResult(generations=[ChatGeneration(message=AIMessage(content="Streamed answer."))])
+
+    def _stream(
+        self, messages: list[BaseMessage], stop=None, run_manager=None, **kwargs: Any
+    ) -> Iterator[ChatGenerationChunk]:
+        for piece in ("Streamed ", "answer."):
+            chunk = ChatGenerationChunk(message=AIMessageChunk(content=piece))
+            if run_manager:
+                run_manager.on_llm_new_token(piece, chunk=chunk)
+            yield chunk
+
+
+class StreamingProvider(ScriptedProvider):
+    def chat(self, structured: bool = False) -> Any:
+        return super().chat(structured) if structured else StreamingSynthesis()
+
+
+def test_the_synthesis_streams_its_tokens(tmp_path):
+    from langchain_core.messages import SystemMessage
+    from langgraph.checkpoint.memory import MemorySaver
+
+    from tenet_harness import Registry, Runtime
+    from tenet_harness.dynamic import ResearchAgent, Worker
+    from tenet_harness.testing import InMemoryStore
+
+    agent = ResearchAgent(
+        "research",
+        "R",
+        "",
+        (),
+        lambda ctx: SystemMessage(content="Research."),
+        workers=(Worker("analyst", "Thinks"),),
+    )
+    registry = Registry()
+    registry.register(agent)
+    provider = StreamingProvider(lambda call: json.dumps({"tasks": [], "done": True}))
+    runtime = Runtime(registry, provider, InMemoryStore(), checkpointer=MemorySaver())
+    try:
+        runtime.submit(RunRequest(run_id="r1", thread_id="t1", agent_id="research", text="Quick question"))
+        assert runtime.wait("r1", 10)
+        events = runtime.all_events("r1")
+    finally:
+        runtime.close()
+    tokens = "".join(e.text for e in events if e.type == "token")
+    assert tokens == "Streamed answer." and runtime.store.run("r1")["reply"] == "Streamed answer."
+    assert [e.type for e in events].index("reset") < [e.type for e in events].index("token")
