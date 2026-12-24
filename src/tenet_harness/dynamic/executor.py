@@ -19,17 +19,20 @@ from dataclasses import replace
 from typing import Annotated, Any, TypedDict
 
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 from pydantic import ValidationError
 
 from ..errors import Cancelled, HarnessError, PlanningFailed, Suspended
+from ..events import StoredEvent
 from ..providers import Provider
 from ..runs import RunContext
 from ..telemetry import Span
-from ..tools import Toolset
-from .plan import PlanStep, Rejection, TaskGraph, TaskNode
+from ..tools import Effect, Toolset
+from .plan import PlanStep, Rejection, TaskGraph, TaskNode, TaskSpec
+from .replay import graph_from_events
 from .spec import ResearchAgent
 
 log = logging.getLogger(__name__)
@@ -44,7 +47,7 @@ FATAL = (Cancelled, TimeoutError, Suspended, HarnessError)
 PLANNER_RULES = """You plan research as a graph of tasks. Each task is one focused question for a worker.
 Reply with a single JSON object and nothing else:
 {{"tasks": [{{"id": "short-slug", "question": "...", "depends_on": ["other-id"], "worker": "worker-id",
-"reason": "..."}}], "done": false, "note": "..."}}
+"reason": "..."}}], "retry": [], "done": false, "note": "..."}}
 
 How to plan:
 - Split the request into independent questions first: tasks without depends_on run in parallel.
@@ -52,6 +55,8 @@ How to plan:
 - Ids are lowercase slugs, unique in the whole graph. Never repeat a task that already exists.
 - After each round you see the results. Add tasks only for what is still missing, contradictory or worth
   checking; set "done": true (with no tasks) when the results are enough to answer.
+- A failed task can be run again by listing its id in "retry" (at most {retries} time(s) per task), or
+  replaced by a new task asked differently.
 
 Workers:
 {workers}
@@ -86,8 +91,30 @@ class TaskStepsExhausted(Exception):
     """A worker used all its model steps without answering; only that task fails."""
 
 
-def parse_plan(content: object) -> PlanStep:
-    """The planner's reply as a :class:`PlanStep`; tolerates prose or code fences around the JSON object."""
+class TaskBudgetExceeded(Exception):
+    """A worker used more tokens than ``task_max_tokens``; only that task fails."""
+
+
+INTERRUPTED = (
+    "Interrupted by a restart while running. Its worker can change things, so it was not repeated: the "
+    "outcome of its actions is unknown."
+)
+
+
+def reply_tokens(prompt: list[BaseMessage], reply: AIMessage) -> int:
+    """Tokens of one model call: as reported by the provider, else estimated."""
+    usage = reply.usage_metadata
+    if usage and (usage.get("input_tokens") or usage.get("output_tokens")):
+        return int(usage.get("input_tokens", 0)) + int(usage.get("output_tokens", 0))
+    return count_tokens_approximately(prompt) + count_tokens_approximately([reply])
+
+
+def parse_plan(content: object) -> tuple[PlanStep, list[Rejection]]:
+    """The planner's reply as a :class:`PlanStep`, tolerating prose or code fences around the JSON object.
+
+    Tasks are validated one by one: a malformed task is refused (with the validation error as the reason)
+    without throwing away the valid ones. Raises ``ValueError`` when the reply holds no usable plan at all.
+    """
     if not isinstance(content, str):
         raise ValueError("The planner reply is not text.")
     text = content.strip()
@@ -98,7 +125,23 @@ def parse_plan(content: object) -> PlanStep:
         if not match:
             raise ValueError("The planner reply contains no JSON object.") from None
         data = json.loads(match.group(0))
-    return PlanStep.model_validate(data)
+    if not isinstance(data, dict):
+        raise ValueError("The planner reply is not a JSON object.")
+    raw_tasks = data.get("tasks") or []
+    if not isinstance(raw_tasks, list):
+        raise ValueError("'tasks' must be a list.")
+    tasks: list[TaskSpec] = []
+    invalid: list[Rejection] = []
+    for index, raw in enumerate(raw_tasks):
+        try:
+            tasks.append(TaskSpec.model_validate(raw))
+        except ValidationError as exc:
+            label = str(raw.get("id") or f"#{index + 1}") if isinstance(raw, dict) else f"#{index + 1}"
+            detail = exc.errors()[0]
+            where = ".".join(str(part) for part in detail["loc"])
+            invalid.append(Rejection(label[:40], f"invalid task: {where}: {detail['msg']}"))
+    step = PlanStep.model_validate({**{k: v for k, v in data.items() if k != "tasks"}, "tasks": []})
+    return step.model_copy(update={"tasks": tasks}), invalid
 
 
 def _join(*parts: str) -> str:
@@ -137,6 +180,45 @@ class ResearchRun:
         self.text = ""
         self.domain = ""
         self.answer = ""
+        self.interrupted: list[TaskNode] = []
+
+    def restore(self, events: list[StoredEvent]) -> None:
+        """Continue the run recorded in ``events`` (after a crash, a shutdown or a decided approval).
+
+        The graph, the rounds and the last refusals are rebuilt from the events. Tasks that were running when
+        the run stopped are run again if their worker only reads; otherwise they are marked failed (their
+        actions may have happened) and the planner can add them again.
+        """
+        replayed = graph_from_events(events)
+        if replayed is None:
+            return
+        for node in replayed.tasks.values():
+            spec = TaskSpec.model_validate(node.spec.model_dump())
+            self.graph.tasks[node.id] = replace(node, spec=spec)
+        self.graph.rounds = list(replayed.rounds)
+        self.rounds = len(replayed.rounds)
+        self.planning_done = any(entry["done"] for entry in replayed.rounds)
+        if replayed.rounds:
+            self.last_rejections = [Rejection(r["id"], r["reason"]) for r in replayed.rounds[-1]["rejected"]]
+        self.interrupted = [node for node in self.graph.tasks.values() if node.status == "running"]
+
+    def _settle_interrupted(self) -> None:
+        for node in self.interrupted:
+            if self._read_only(node.worker):
+                node.status = "pending"
+                continue
+            self.graph.finish(node.id, error=INTERRUPTED)
+            self.context.emit("graph_task", name=node.id, status="failed", message=INTERRUPTED)
+        self.interrupted = []
+
+    def _read_only(self, worker_id: str) -> bool:
+        worker = self.agent.worker(worker_id)
+        return all(
+            tool.effect == Effect.READ
+            for toolset in self.agent.toolsets
+            if toolset.id in worker.toolsets
+            for tool in toolset.tools
+        )
 
     # --- the LangGraph graph -------------------------------------------------------------------
 
@@ -158,6 +240,7 @@ class ResearchRun:
         if not isinstance(prompt, str):
             raise TypeError("Agent context must be plain text.")
         self.domain = prompt
+        self._settle_interrupted()
         limits = self.limits
         # Parallelism is bounded by ``route`` (max_parallel sends per wave) and the model gate. LangGraph's
         # own max_concurrency is not used: a value of 1 deadlocks the fan-out.
@@ -182,14 +265,7 @@ class ResearchRun:
         """Apply the finished wave; plan another round when nothing is ready and rounds remain."""
         finished = state.get("finished", [])
         for outcome in finished[state.get("applied", 0) :]:
-            node = self.graph.finish(outcome["id"], outcome.get("result", ""), outcome.get("error", ""))
-            self.context.emit(
-                "graph_task",
-                name=node.id,
-                status=node.status,
-                text=node.result or None,
-                message=node.error or None,
-            )
+            self.graph.finish(outcome["id"], outcome.get("result", ""), outcome.get("error", ""))
         if not self.graph.ready() and not self.planning_done and self.rounds < self.limits.max_rounds:
             self._plan_round()
         return {"applied": len(finished)}
@@ -212,7 +288,12 @@ class ResearchRun:
         except Exception as exc:
             name = type(exc).__name__
             log.warning("Task %s of run %s failed (%s)", node.id, self.context.run_id, name)
-            return {"finished": [{"id": node.id, "error": f"The task failed ({name})."}]}
+            error = f"The task failed ({name})."
+            self.context.emit("graph_task", name=node.id, status="failed", message=error)
+            return {"finished": [{"id": node.id, "error": error}]}
+        # Recorded as soon as the task ends, not when its wave does: a crash mid-wave keeps finished work.
+        result = result[: self.limits.result_chars]
+        self.context.emit("graph_task", name=node.id, status="done", text=result)
         return {"finished": [{"id": node.id, "result": result}]}
 
     def synthesize_node(self, state: ResearchState) -> dict[str, Any]:
@@ -254,39 +335,53 @@ class ResearchRun:
             depth=limits.max_depth,
             round=self.rounds,
             rounds=limits.max_rounds,
+            retries=limits.max_retries,
         )
         request = f"Request: {self.text}"
         if self.previous:
             request += f"\n\nPrevious answer in this conversation:\n{self.previous}"
         feedback = ""
         if self.last_rejections:
-            refused = "\n".join(f"- {r.task_id}: {r.reason}" for r in self.last_rejections)
-            feedback = f"\n\nRefused last round:\n{refused}"
+            lines = "\n".join(f"- {r.task_id}: {r.reason}" for r in self.last_rejections)
+            feedback = f"\n\nRefused last round:\n{lines}"
         prompt: list[BaseMessage] = [
             SystemMessage(content=_join(self.domain, rules, self.agent.planner_instructions), id=PLANNER),
             HumanMessage(content=f"{request}\n\nGraph so far:\n{self.graph.outline()}{feedback}"),
         ]
         attributes = {"tenet.graph.round": self.rounds}
         with context.tracer.span("research_plan", attributes, parent=context.span) as span:
-            step = self._ask_planner(prompt, span)
+            step, invalid = self._ask_planner(prompt, span)
+            retried, refused = self.graph.retry(step.retry)
             accepted, rejected = self.graph.apply(step, self.rounds)
+            rejected = invalid + refused + rejected
             span.set_attribute("tenet.graph.tasks_added", len(accepted))
+            span.set_attribute("tenet.graph.tasks_retried", len(retried))
             span.set_attribute("tenet.graph.tasks_rejected", len(rejected))
         self.last_rejections = rejected
+        self.graph.rounds.append(
+            {
+                "round": self.rounds,
+                "note": step.note,
+                "added": [node.id for node in accepted],
+                "rejected": [{"id": r.task_id, "reason": r.reason} for r in rejected],
+                "done": step.done or not (accepted or retried),
+            }
+        )
         # Planning ends when the planner says so, or when a round adds nothing (it would only repeat itself).
-        self.planning_done = step.done or not accepted
+        self.planning_done = step.done or not (accepted or retried)
         context.emit(
             "graph_plan",
             message=step.note or None,
             data={
                 "round": self.rounds,
                 "added": [self._task_event(node) for node in accepted],
+                "retried": [node.id for node in retried],
                 "rejected": [{"id": r.task_id, "reason": r.reason} for r in rejected],
                 "done": self.planning_done,
             },
         )
 
-    def _ask_planner(self, prompt: list[BaseMessage], span: Span) -> PlanStep:
+    def _ask_planner(self, prompt: list[BaseMessage], span: Span) -> tuple[PlanStep, list[Rejection]]:
         """One planner call; if the reply is not a valid plan, show the planner its mistake once."""
         model = self.provider.chat(structured=True)
         for attempt in (1, 2):
@@ -302,7 +397,8 @@ class ResearchRun:
                 fix = f"That reply was not a valid plan ({problem}). Reply with the JSON object only."
                 prompt = [*prompt, AIMessage(content=said), HumanMessage(content=fix)]
         if self.graph.tasks:
-            return PlanStep(done=True, note="The plan could not be read; answering from the results so far.")
+            note = "The plan could not be read; answering from the results so far."
+            return PlanStep(done=True, note=note), []
         raise PlanningFailed("The planner did not return a valid plan.")
 
     @staticmethod
@@ -355,11 +451,16 @@ class ResearchRun:
                 SystemMessage(content=system, id=f"tenet-worker:{node.id}"),
                 HumanMessage(content=f"Task {node.id}: {node.spec.question}{inputs}"),
             ]
+            spent, cap = 0, self.limits.task_max_tokens
             for _ in range(self.limits.worker_max_steps):
                 context.check()
                 self.check_budget()
                 reply = self.invoke(model, conversation, context, span)
                 self.add_usage(conversation, reply)
+                spent += reply_tokens(conversation, reply)
+                if cap is not None and spent > cap:
+                    span.set_error("task token budget exceeded")
+                    raise TaskBudgetExceeded(f"Task {node.id} used {spent} tokens (limit {cap}).")
                 if not reply.tool_calls:
                     if not isinstance(reply.content, str) or not reply.content.strip():
                         raise ValueError("The worker returned no text.")

@@ -34,6 +34,11 @@ def graph_from_events(events: Iterable[StoredEvent | dict[str, Any]]) -> TaskGra
                     reason=task.reason,
                 )
                 graph.tasks[task.id] = TaskNode(spec, task.worker, plan.round, task.depth)
+            for task_id in plan.retried:
+                if task_id in graph.tasks:
+                    retried = graph.tasks[task_id]
+                    retried.status, retried.error, retried.result = "pending", "", ""
+                    retried.attempts += 1
             graph.rounds.append(
                 {
                     "round": plan.round,

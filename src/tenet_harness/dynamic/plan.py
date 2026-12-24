@@ -44,6 +44,7 @@ class PlanStep(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     tasks: list[TaskSpec] = Field(default_factory=list, max_length=20)
+    retry: list[str] = Field(default_factory=list, max_length=20, description="Failed task ids to run again.")
     done: bool = False
     note: str = Field(default="", max_length=1000)
 
@@ -57,6 +58,7 @@ class TaskNode:
     status: TaskStatus = "pending"
     result: str = ""
     error: str = ""
+    attempts: int = 1
 
     @property
     def id(self) -> str:
@@ -74,6 +76,7 @@ class TaskNode:
             "status": self.status,
             "result": self.result,
             "error": self.error,
+            "attempts": self.attempts,
         }
 
 
@@ -118,6 +121,24 @@ class TaskGraph:
             questions[_normalise(spec.question)] = node.id
             accepted.append(node)
         return accepted, rejected
+
+    def retry(self, task_ids: list[str]) -> tuple[list[TaskNode], list[Rejection]]:
+        """Put failed tasks back in the queue, each at most ``limits.max_retries`` times."""
+        retried: list[TaskNode] = []
+        refused: list[Rejection] = []
+        for task_id in dict.fromkeys(task_ids):
+            node = self.tasks.get(task_id)
+            if node is None:
+                refused.append(Rejection(task_id, "cannot retry: unknown task"))
+            elif node.status != "failed":
+                refused.append(Rejection(task_id, f"cannot retry: the task is {node.status}"))
+            elif node.attempts > self.limits.max_retries:
+                refused.append(Rejection(task_id, f"cannot retry: retried {self.limits.max_retries} time(s)"))
+            else:
+                node.status, node.error, node.result = "pending", "", ""
+                node.attempts += 1
+                retried.append(node)
+        return retried, refused
 
     def _refusal(self, spec: TaskSpec, accepted_now: int, questions: dict[str, str]) -> str | None:
         if spec.id in self.tasks:
