@@ -35,6 +35,7 @@ def test_metrics_describe_the_graph_and_the_reply():
     assert metrics == {
         "tasks": 4,
         "rounds": 2,
+        "carried": 0,
         "failed": 1,
         "retried": 1,
         "max_depth": 2,
