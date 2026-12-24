@@ -14,6 +14,7 @@ cases:
         no_failed: true
         cites: all       # every finished task is cited as [task-id], and only those
         grounded: true   # every number in the answer comes from a task result
+        sourced: true    # every cited task found its facts in a source
       reply:
         all: ["12%", "Norway"]
 

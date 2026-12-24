@@ -41,6 +41,8 @@ def test_metrics_describe_the_graph_and_the_reply():
         "task_tokens": 400,
         "citations": ["compare", "norway", "spain"],
         "cited_share": 1.0,
+        "sourced_share": 0.0,
+        "sources": 0,
         "covered": 2,
         "coverage": 0.667,
         "uncovered": ["germany"],
@@ -74,6 +76,7 @@ def test_a_good_run_passes_every_rule():
             "not found in any task result: ['15', '2030']",
         ),
         ({"cover": ["x"]}, REPLY, "unknown research rule(s) ['cover']"),
+        ({"sourced": True}, "Only [spain] and [france].", "cited task(s) without sources ['spain']"),
     ],
 )
 def test_each_rule_reports_what_went_wrong(rules, reply, problem):
@@ -112,6 +115,7 @@ def test_reports_summarise_research_runs():
         "mean_task_tokens": 400,
         "coverage": 0.75,
         "cited_share": 0.5,
+        "sourced_share": 0.0,
         "runs_with_failed_tasks": 2,
     }
     meta = {"model": "m", "repeat": 2, "duration_seconds": 1, "cases_sha256": "0" * 64}
@@ -123,3 +127,24 @@ def test_reports_summarise_research_runs():
         [{"id": "c", "category": "x", "critical": False, "runs": [score({}, observation(None))]}]
     )
     assert "research" not in plain and "Research" not in render_markdown({"meta": meta, "summary": plain})
+
+
+def test_sources_count_towards_the_sourced_rule_and_metrics():
+    graph = {
+        "tasks": [
+            {**task("a", "Question A"), "sources": [{"ref": "https://x.test/1", "title": ""}]},
+            {**task("b", "Question B"), "sources": [{"ref": "https://x.test/1", "title": "same"}]},
+            task("c", "Question C"),
+            {**task("d", "Compare A and B"), "depends_on": ["a", "b"]},
+            {**task("e", "Compare A and C"), "depends_on": ["a", "c"]},
+        ],
+        "rounds": [],
+    }
+    assert research_problems({"sourced": True}, graph, "From [a] and [b].") == []
+    assert research_problems({"sourced": True}, graph, "From [a] and [c].") == [
+        "cited task(s) without sources ['c']"
+    ]
+    assert research_problems({"sourced": True}, graph, "From [d].") == []  # backed by what it depends on
+    assert research_problems({"sourced": True}, graph, "From [e].") == ["cited task(s) without sources ['e']"]
+    metrics = research_metrics(graph, "x")
+    assert metrics["sourced_share"] == 0.6 and metrics["sources"] == 1
