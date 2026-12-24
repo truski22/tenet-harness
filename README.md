@@ -172,6 +172,14 @@ plan ──► work (task a) ──┐          a ─┐
     may already have happened, and the planner decides what to do.
   - A worker suspended on an approval continues the same way once the approval is decided, even in a new process.
 
+**Budgets.**
+
+- The planner sees what is left with the graph: tasks, run tokens (with a run budget) and time.
+- Once a run has used `GraphLimits.wrap_up_at` of its token budget or of its time (default 80%), it wraps up.
+  Planning stops, tasks not yet started are marked failed ("Not started: …"), the last `graph_plan` says why
+  (`Wrapping up: …`), and the synthesis answers from what was found. The run completes instead of failing at the
+  hard limit, which stays enforced.
+
 **Seeing the graph.** The events are the record, so the graph can be rebuilt at any time, while the run is going or
 long after, in any process:
 
