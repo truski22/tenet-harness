@@ -193,3 +193,43 @@ def test_graph_limits_are_validated():
         GraphLimits(max_parallel=0)
     with pytest.raises(ValueError, match="result_chars must be at least 200"):
         GraphLimits(result_chars=10)
+
+
+def test_planner_replies_are_read_with_or_without_surrounding_prose():
+    from tenet_harness.dynamic.executor import parse_plan
+
+    assert parse_plan('{"tasks": [], "done": true}').done
+    fenced = 'Here is the plan:\n```json\n{"tasks": [{"id": "a", "question": "Why?"}]}\n```'
+    assert [t.id for t in parse_plan(fenced).tasks] == ["a"]
+    with pytest.raises(ValueError, match="no JSON object"):
+        parse_plan("I would research prices first.")
+    with pytest.raises(ValueError, match="not text"):
+        parse_plan([{"type": "text", "text": "{}"}])
+    with pytest.raises(ValidationError):
+        parse_plan('{"tasks": [{"id": "BAD ID", "question": "Why?"}]}')
+
+
+def test_scripted_provider_tells_roles_apart_and_records_calls():
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+
+    from tenet_harness.testing import ScriptedProvider, prompt_role
+
+    provider = ScriptedProvider(lambda call: ValueError("boom") if call.text == "fail" else f"{call.role}")
+    model = provider.chat().bind_tools([{"name": "search"}])
+    worker = [SystemMessage(content="x", id="tenet-worker:eu"), HumanMessage(content="go")]
+    assert model.invoke(worker).content == "worker:eu"
+    assert provider.calls[0].tools == ("search",) and not provider.calls[0].structured
+    assert (
+        provider.chat(structured=True).invoke([SystemMessage(content="p", id="tenet-planner")]).content
+        == "planner"
+    )
+    with pytest.raises(ValueError, match="boom"):
+        provider.chat().invoke([HumanMessage(content="fail")])
+    assert provider.roles() == ["worker:eu", "planner", "agent"]
+    assert (
+        prompt_role([SystemMessage(content="s", id="tenet-synthesis")]) == "synthesis"
+        and prompt_role([]) == "agent"
+    )
+    turn = [HumanMessage(content="q"), AIMessage(content=""), ToolMessage(content="r1", tool_call_id="1")]
+    provider.chat().invoke(turn)
+    assert provider.calls[-1].tool_results == ["r1"] and provider.calls[-1].text == "r1"
