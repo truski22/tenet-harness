@@ -172,6 +172,17 @@ plan ──► work (task a) ──┐          a ─┐
     may already have happened, and the planner decides what to do.
   - A worker suspended on an approval continues the same way once the approval is decided, even in a new process.
 
+**Sources.** A tool can say where its data comes from: `ToolResult(..., sources=[Source(ref=url, title=...)])`.
+A research run keeps the sources each task's tools cited, at most 20 per task:
+
+- in `graph_task.sources`, `TaskNode.sources`, the outline the synthesis reads and `tenet graph --format json`;
+- with `ResearchAgent(list_sources=True)`, the answer ends with a `Sources:` list of the cited tasks' sources,
+  written by the harness rather than by the model, so no source is invented;
+- the `sourced` evaluation rule requires every cited task to be backed by sources: its own, or those of the tasks
+  it depends on.
+
+Results without sources serialise exactly as before.
+
 **Budgets.**
 
 - The planner sees what is left with the graph: tasks, run tokens (with a run budget) and time.
@@ -199,6 +210,7 @@ the run built and its reply, with no LLM judge:
 - `min_tasks`, `max_tasks`, `max_rounds`, `no_failed`.
 - `cites: true|all`: citations name finished tasks, and with `all` every finished task is cited.
 - `grounded`: every number in the reply appears in a task result.
+- `sourced`: every cited task is backed by sources.
 
 Reports add the research coverage, the share of finished tasks cited, mean tasks and rounds, and the runs with
 failed tasks. [`examples/research_suite.yaml`](examples/research_suite.yaml):
