@@ -18,7 +18,9 @@ class GraphLimits:
     (a task with no dependencies has depth 1), ``max_rounds`` the planning rounds (each round adds tasks after
     seeing the results so far), ``max_new_per_round`` the tasks one round may add, ``max_parallel`` the tasks
     worked on at the same time, ``worker_max_steps`` the model turns one task may take, and ``result_chars``
-    how much of each result the planner and the synthesis see.
+    how much of each result the planner and the synthesis see. ``task_max_tokens`` caps the model tokens of
+    one task (the run budget still caps them all), and ``max_retries`` is how many times the planner may run a
+    failed task again.
     """
 
     max_tasks: int = 12
@@ -28,6 +30,8 @@ class GraphLimits:
     max_parallel: int = 4
     worker_max_steps: int = 6
     result_chars: int = 4000
+    task_max_tokens: int | None = None
+    max_retries: int = 1
 
     def __post_init__(self) -> None:
         for name in (
@@ -40,6 +44,10 @@ class GraphLimits:
         ):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be at least 1.")
+        if self.task_max_tokens is not None and self.task_max_tokens < 1:
+            raise ValueError("task_max_tokens must be at least 1.")
+        if self.max_retries < 0:
+            raise ValueError("max_retries must not be negative.")
         if self.result_chars < 200:
             raise ValueError("result_chars must be at least 200.")
 

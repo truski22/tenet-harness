@@ -53,6 +53,8 @@ _STATUS_FOR_CODE = {
     "OTHER_AGENT": 409,
     "APPROVAL_PENDING": 409,
     "DAILY_BUDGET_EXCEEDED": 429,
+    "RUN_NOT_FOUND": 404,
+    "NOT_RESUMABLE": 409,
 }
 MAX_BODY_BYTES = 65_536
 ID_PATTERN = r"^[a-zA-Z0-9_-]{1,80}$"
@@ -187,6 +189,14 @@ def create_app(
             return PlainTextResponse(graph.to_mermaid() + "\n", media_type="text/vnd.mermaid")
         return JSONResponse({"run_id": run_id, **graph.to_dict(), "mermaid": graph.to_mermaid()})
 
+    async def resume_run(request: Request) -> JSONResponse:
+        """Continue an interrupted research run from its events."""
+        try:
+            record = await run_in_threadpool(runtime.resume_research, request.path_params["run_id"])
+        except BusyError as exc:
+            raise HttpError(429, exc.code, str(exc)) from exc
+        return JSONResponse({**record, "events_url": f"/v1/runs/{record['id']}/events"}, status_code=202)
+
     def cancel_run(request: Request) -> JSONResponse:
         run_id = request.path_params["run_id"]
         run_record(run_id)
@@ -267,6 +277,7 @@ def create_app(
             Route("/v1/runs/{run_id}/events", stream_events, methods=["GET"]),
             Route("/v1/runs/{run_id}/graph", get_graph, methods=["GET"]),
             Route("/v1/runs/{run_id}/cancel", cancel_run, methods=["POST"]),
+            Route("/v1/runs/{run_id}/resume", resume_run, methods=["POST"]),
             Route("/v1/approvals", list_approvals, methods=["GET"]),
             Route("/v1/approvals/{approval_id}", get_approval, methods=["GET"]),
             Route("/v1/approvals/{approval_id}/{action:str}", decide, methods=["POST"]),

@@ -16,6 +16,7 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from ..agents import Registry
 from ..dynamic.plan import TaskGraph
 from ..dynamic.replay import graph_from_events
+from ..dynamic.spec import ResearchAgent
 from ..errors import BusyError, RunRejected
 from ..events import StoredEvent, load_events
 from ..messages import Messages
@@ -252,6 +253,43 @@ class Runtime:
         for status in ("approved", "rejected", "expired", "cancelled"):
             for record in self.store.approvals(status=status):
                 self._resume(record)
+
+    def resume_research(self, run_id: str) -> dict[str, Any]:
+        """Continue an interrupted research run (a crash or a stop left it ``interrupted``) from its events.
+
+        Finished tasks keep their results; tasks that were running are run again when their worker only reads,
+        and are marked failed otherwise. Raises ``RunRejected`` (``RUN_NOT_FOUND``, ``NOT_RESUMABLE``) or
+        ``BusyError``.
+        """
+        run = self.store.run(run_id)
+        if run is None:
+            raise RunRejected("RUN_NOT_FOUND", self.messages.run_not_found)
+        agent = self.registry.agents.get(run["agent_id"])
+        if not isinstance(agent, ResearchAgent) or run["status"] != "interrupted":
+            raise RunRejected("NOT_RESUMABLE", self.messages.not_resumable)
+        request = RunRequest(
+            run_id=run["id"], thread_id=run["thread_id"], agent_id=run["agent_id"], text=run["user_text"]
+        )
+        with self._lock:
+            if (
+                self._exclusive
+                or self.stopping.is_set()
+                or len(self._runs) >= self.max_concurrent_runs
+                or any(h.thread_id == request.thread_id for h in self._runs.values())
+            ):
+                raise BusyError(self.messages.busy)
+            handle = RunHandle(request.run_id, request.thread_id)
+            self._runs[request.run_id] = handle
+            handle.thread = Thread(
+                target=self._run,
+                args=(request, handle, {"resume": "research"}),
+                name=f"resume-{request.run_id}",
+                daemon=True,
+            )
+            handle.thread.start()
+        resumed = self.store.run(run_id)
+        assert resumed is not None
+        return resumed
 
     def _resume(self, approval: dict[str, Any]) -> bool:
         """Continue a suspended run after its approval was decided. False if it cannot start now."""

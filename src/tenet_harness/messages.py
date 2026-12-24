@@ -16,6 +16,8 @@ class Messages:
     model_unavailable: str = "The model is unavailable right now. Try again in a moment."
     model_retry: str = "The model is busy; retrying."
     planning_failed: str = "The research could not be planned. Rephrase the request or try another model."
+    run_not_found: str = "No such run."
+    not_resumable: str = "Only interrupted research runs can be resumed."
     cancelled: str = "Stopped. Actions already performed are kept."
     memory_queue_full: str = "Memory not saved: queue is full."
     memory_failed: str = "The memory for this message could not be saved."

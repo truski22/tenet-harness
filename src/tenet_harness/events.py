@@ -226,6 +226,7 @@ class GraphPlan(BaseModel):
 
     round: int = Field(ge=1)
     added: list[GraphTask] = Field(default_factory=list)
+    retried: list[str] = Field(default_factory=list)
     rejected: list[GraphRejection] = Field(default_factory=list)
     done: bool = False
 

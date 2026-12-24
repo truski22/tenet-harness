@@ -15,6 +15,7 @@ from ..agents import AgentDefinition, Registry
 from ..dynamic.executor import ResearchRun
 from ..dynamic.spec import ResearchAgent
 from ..errors import BudgetExceeded, Cancelled, LoopDetected, ModelUnavailable, PlanningFailed, Suspended
+from ..events import StoredEvent, load_events
 from ..messages import Messages
 from ..providers import Provider
 from ..runs import RunContext, RunRequest
@@ -171,9 +172,8 @@ class RunExecutor:
                 raise TypeError("Agent context must be plain text.")
             base_prompt = prompt
         if isinstance(agent, ResearchAgent) and not policy_reply:
-            if resume:
-                raise ValueError("Research runs cannot be resumed after a restart.")
-            reply = self._research(agent, request, context, meter, previous)
+            # Any resumption (crash, shutdown, approval decided after a restart) continues from the events.
+            reply = self._research(agent, request, context, meter, previous, resumed=resume is not None)
             self._record_turn(config, request, reply)
             return reply, previous
         toolsets = {ts.id: ts for ts in agent.toolsets if ts.always_on or ts.available()}
@@ -210,7 +210,13 @@ class RunExecutor:
         return outstanding
 
     def _research(
-        self, agent: ResearchAgent, request: RunRequest, context: RunContext, meter: UsageMeter, previous: str
+        self,
+        agent: ResearchAgent,
+        request: RunRequest,
+        context: RunContext,
+        meter: UsageMeter,
+        previous: str,
+        resumed: bool = False,
     ) -> str:
         """Run a research agent: the model builds a task graph and works through it (see ``dynamic``)."""
 
@@ -236,6 +242,13 @@ class RunExecutor:
             bind_tools=bind_tools,
             previous=previous,
         )
+        if resumed:
+            events: list[StoredEvent] = []
+            while page := load_events(
+                self.store.events(request.run_id, events[-1].sequence if events else 0)
+            ):
+                events += page
+            run.restore(events)
         return run.execute(request.text)
 
     def _record_turn(self, config: RunnableConfig, request: RunRequest, reply: str) -> None:
