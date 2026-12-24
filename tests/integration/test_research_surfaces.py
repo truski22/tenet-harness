@@ -215,3 +215,37 @@ def test_the_synthesis_streams_its_tokens(tmp_path):
     tokens = "".join(e.text for e in events if e.type == "token")
     assert tokens == "Streamed answer." and runtime.store.run("r1")["reply"] == "Streamed answer."
     assert [e.type for e in events].index("reset") < [e.type for e in events].index("token")
+
+
+SUITE = EXAMPLES / "research_suite.yaml"
+
+
+def test_tenet_eval_scores_research_runs(tmp_path):
+    code, out = cli("eval", SUITE, "--app", RESEARCH, "--repeat", "2", "--json", tmp_path / "r.json")
+    assert code == 0, out
+    assert "| pass@1 (average run) | 100.0%" in out
+    assert "| Research coverage (required sub-questions investigated) | 100.0% |" in out
+    assert "| Finished tasks cited in the reply | 100.0% |" in out
+    report = json.loads((tmp_path / "r.json").read_text())["research-scripted"]
+    assert (
+        report["summary"]["research"]["mean_tasks"] == 4 and report["summary"]["research"]["mean_rounds"] == 3
+    )
+
+
+def test_observations_take_the_graph_of_the_last_research_run(tmp_path):
+    from tenet_harness.evaluation import observation_from_events
+
+    runtime = load_app(RESEARCH).runtime(Store(tmp_path / "r.sqlite"))
+    try:
+        for run_id, text in (("r1", QUESTION), ("r2", "And Norway's growth?")):
+            runtime.submit(RunRequest(run_id=run_id, thread_id="t1", agent_id="research", text=text))
+            assert runtime.wait(run_id, 20)
+        events = runtime.all_events("r1") + runtime.all_events("r2")
+        last = runtime.graph("r2")
+    finally:
+        runtime.close()
+    obs = observation_from_events(events, seconds=1.0)
+    assert last is not None and obs.graph == last.to_dict()
+    assert {e.run_id for e in events} == {"r1", "r2"}
+    assert "official statistics: +3%" in obs.evidence  # task results are evidence
+    assert observation_from_events([], seconds=0).graph is None
