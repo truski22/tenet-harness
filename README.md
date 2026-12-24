@@ -120,7 +120,41 @@ Each planning round returns a `PlanStep` (tasks with `id`, `question`, `depends_
 accepts what fits and rejects the rest with a reason the planner reads next round. The graph is a DAG by construction,
 because a task may only depend on tasks that already exist or come earlier in the same step. Unknown workers,
 duplicate ids, repeated questions and anything past the task, depth or per-round limits are refused.
-`TaskGraph.to_mermaid()` and `to_json()` export the graph. The executor that runs it is being built (see `PLAN.md`).
+`TaskGraph.to_mermaid()` and `to_json()` export the graph.
+
+Register it like any agent and submit runs as usual: the CLI, the HTTP API and SSE streaming work unchanged.
+
+```text
+plan ──► work (task a) ──┐          a ─┐
+     ──► work (task b) ──┼─► plan ──►   ├─► c ──► plan ... ──► synthesize
+     ──► ...             ┘          b ─┘
+```
+
+- **Planning.** The planner is called when no task is ready: at the start, and after each wave of work has
+  finished. It sees the request, the previous answer in the conversation, every task with its status and result,
+  and the tasks refused last round with the reason. A plan that does not parse is shown back to the planner once.
+  If it still fails, the run fails with `PLAN_INVALID` before any work starts, or is answered from the results
+  already found. Planning stops when the planner says `done`, when a round adds nothing, or after `max_rounds`.
+- **Working.** Ready tasks fan out with LangGraph's `Send`, up to `max_parallel` at a time. Each worker gets the
+  task, the results of the tasks it depends on and its own toolsets. It calls tools for at most
+  `worker_max_steps` model turns under the same `Policy`, approvals, loop guard, redaction and audit log as any
+  run. Its tool events carry `task` so clients can tell parallel workers apart.
+- **Failure handling.** A task that fails (a tool or model error, or no answer within its steps) is marked
+  `failed`, and its dependents and the synthesis are told why; the rest of the run continues. A cancel, the run
+  deadline, the run token budget and `MODEL_UNAVAILABLE` stop the whole run, because every task shares them, as it
+  shares the model gate and the retry policy.
+- **Synthesis.** The final step writes the answer from the results, citing tasks as `[task-id]`. Its tokens stream
+  as `token` events, and the question and answer are added to the conversation so that follow-ups see them.
+- **Events.** `graph_plan` is emitted per round: tasks added with their depth and worker, tasks refused with the
+  reason, and whether planning is done. `graph_task` is emitted per task: `running`, then `done` with the result
+  in `text`, or `failed`. Spans `research_plan`, `research_task {id}` and `research_synthesis` nest the model and
+  tool spans of each step.
+- **Limitation.** A research run that is waiting for an approval when the runtime stops is not resumed after a
+  restart (ordinary runs are); see `PLAN.md` (D4).
+
+For tests, `tenet_harness.testing.ScriptedProvider(responder)` answers each call from a function of
+`call.role`, which is `planner`, `synthesis` or `worker:<task-id>` (`agent` for ordinary runs), and of the
+prompt. Tests of parallel workers are deterministic that way, whatever order the calls arrive in.
 
 ## Storage
 
@@ -165,7 +199,8 @@ for event in runtime.events(run_id):
 ```
 
 Types: `start`, `resumed`, `suspended`, `reset`, `token`, `tool_start`, `tool_result`, `reply`, `memory_queued`,
-`memory_saved`, `memory_failed`, `warning`, `error`, `loop_detected`, `budget_exceeded`, `model_retry`, `approval_required`,
+`memory_saved`, `memory_failed`, `warning`, `error`, `loop_detected`, `budget_exceeded`, `model_retry`, `graph_plan`,
+`graph_task`, `approval_required`,
 `approval_resolved` and `done` (always last). `parse_event` is strict. `load_event` / `load_events` read events
 written by older versions: unknown fields are dropped, and anything that still does not fit comes back as an
 `UnknownEvent` with the raw payload instead of raising. `store.events()` keeps returning plain dictionaries, and
