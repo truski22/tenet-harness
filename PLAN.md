@@ -44,6 +44,10 @@ One item per day, each delivered as a pull request merged into `main` with a gre
   - [x] D9 — Web research toolset: `fetch_page` and pluggable `search_web` with sources, host allowlist, SSRF
         guards on every redirect hop, size and time limits, standard library only
   - [x] D10 — Live graph page: a page that renders a research run's task graph and follows it over SSE
+  - [x] D11 — Follow-ups: a new question in the same conversation starts from the previous research run's
+        finished tasks (carried over as round 0, not counted against limits)
+  - [ ] D12 — Plan review: optionally pause after the first plan so a person approves, edits or rejects tasks
+        before any work starts (through the approvals API)
 - [ ] Day 18 — Dockerfile and docker-compose example (server + Postgres), image build in CI
 - [ ] Day 19 — Helm chart, linted in CI
 - [ ] Day 20 — Architecture doc, CHANGELOG, README roadmap update, release 0.2.0
