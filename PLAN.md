@@ -27,7 +27,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
       take them in order.
   - [x] D1 — Graph model: `ResearchAgent`, `Worker`, `GraphLimits`, planner output (`PlanStep`, `TaskSpec`),
         `TaskGraph` acceptance rules (acyclic by construction, limits, duplicates), outline, JSON and Mermaid export
-  - [ ] D2 — Dynamic executor: plan → parallel fan-out (LangGraph `Send`) → re-plan → synthesis, workers with
+  - [x] D2 — Dynamic executor: plan → parallel fan-out (LangGraph `Send`) → re-plan → synthesis, workers with
         tools under policy, approvals and budgets, `graph_*` events, deterministic scripted provider for tests
   - [ ] D3 — Surfaces: graph rebuilt from events, `tenet graph <run_id>` (Mermaid/JSON), `GET /v1/runs/{id}/graph`,
         task spans in traces, runnable `examples/research_agent.py`
