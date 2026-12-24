@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from threading import Lock
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage
@@ -38,6 +39,7 @@ class UsageMeter:
         self.output_tokens = int(prior.get("output_tokens", 0))
         self.calls = int(prior.get("model_calls", 0))
         self.estimated_calls = 0
+        self._lock = Lock()  # research runs add usage from parallel workers
 
     @property
     def total(self) -> int:
@@ -45,14 +47,17 @@ class UsageMeter:
 
     def add(self, prompt: list[BaseMessage], reply: AIMessage) -> None:
         usage = reply.usage_metadata
-        if usage and (usage.get("input_tokens") or usage.get("output_tokens")):
-            self.input_tokens += usage.get("input_tokens", 0)
-            self.output_tokens += usage.get("output_tokens", 0)
+        reported = bool(usage and (usage.get("input_tokens") or usage.get("output_tokens")))
+        if usage and reported:
+            input_tokens, output_tokens = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
         else:
-            self.input_tokens += count_tokens_approximately(prompt)
-            self.output_tokens += count_tokens_approximately([reply])
-            self.estimated_calls += 1
-        self.calls += 1
+            input_tokens = count_tokens_approximately(prompt)
+            output_tokens = count_tokens_approximately([reply])
+        with self._lock:
+            self.input_tokens += input_tokens
+            self.output_tokens += output_tokens
+            self.estimated_calls += 0 if reported else 1
+            self.calls += 1
 
     def check(self) -> None:
         if self.limit is not None and self.total >= self.limit:

@@ -31,6 +31,12 @@ class ModelUnavailable(HarnessError):
     code = "MODEL_UNAVAILABLE"
 
 
+class PlanningFailed(HarnessError):
+    """A research run's planner did not produce a usable plan, even after being shown its mistake."""
+
+    code = "PLAN_INVALID"
+
+
 class RunRejected(HarnessError, ValueError):
     """The request was refused before a run started. ``code`` is stable; the text comes from Messages."""
 

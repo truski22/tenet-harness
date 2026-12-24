@@ -12,18 +12,21 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import MessagesState
 
 from ..agents import AgentDefinition, Registry
-from ..errors import BudgetExceeded, Cancelled, LoopDetected, ModelUnavailable, Suspended
+from ..dynamic.executor import ResearchRun
+from ..dynamic.spec import ResearchAgent
+from ..errors import BudgetExceeded, Cancelled, LoopDetected, ModelUnavailable, PlanningFailed, Suspended
 from ..messages import Messages
 from ..providers import Provider
 from ..runs import RunContext, RunRequest
 from ..storage import RunStore
 from ..telemetry import NOOP_TRACER, AttributeValue, Span, Tracer
+from ..tools import Toolset
 from .binding import ToolsetBinder, select_toolsets
 from .budget import UsageMeter
 from .events import EventEmitter
 from .gate import ModelGate
 from .governance import Governance
-from .graph import AgentGraph, ModelNode, build_graph
+from .graph import AgentGraph, ModelNode, build_graph, invoke_with_retry
 from .history import last_assistant_reply, thread_messages
 from .retry import NO_RETRY, RetryPolicy
 from .tool_executor import OUTCOME_UNKNOWN, ToolExecutor
@@ -123,13 +126,18 @@ class RunExecutor:
             emit("error", message=text)
             emit("done", status="failed", data=meter.summary())
             self.store.finish(run_id, "failed", error=text)
-        except ModelUnavailable as exc:
+        except (ModelUnavailable, PlanningFailed) as exc:
             log.warning("Run %s failed: %s (%s)", run_id, exc.code, exc)
-            span.set_attribute("tenet.run.stop_reason", "model_unavailable")
+            text = (
+                self.messages.model_unavailable
+                if isinstance(exc, ModelUnavailable)
+                else self.messages.planning_failed
+            )
+            span.set_attribute("tenet.run.stop_reason", exc.code.lower())
             span.set_attribute("error.type", exc.code)
-            emit("error", message=self.messages.model_unavailable)
+            emit("error", message=text)
             emit("done", status="failed", data=meter.summary())
-            self.store.finish(run_id, "failed", error=self.messages.model_unavailable)
+            self.store.finish(run_id, "failed", error=text)
         except Exception as exc:
             # Exception messages may contain prompt fragments; retain type and correlation ID only.
             log.error("Run %s failed (%s)", run_id, type(exc).__name__)
@@ -162,6 +170,12 @@ class RunExecutor:
             if not isinstance(prompt, str):
                 raise TypeError("Agent context must be plain text.")
             base_prompt = prompt
+        if isinstance(agent, ResearchAgent) and not policy_reply:
+            if resume:
+                raise ValueError("Research runs cannot be resumed after a restart.")
+            reply = self._research(agent, request, context, meter, previous)
+            self._record_turn(config, request, reply)
+            return reply, previous
         toolsets = {ts.id: ts for ts in agent.toolsets if ts.always_on or ts.available()}
         binder = ToolsetBinder(
             self.provider, toolsets, base_prompt, self.context_window, expose_meta_tool=not policy_reply
@@ -173,7 +187,7 @@ class RunExecutor:
         executor = ToolExecutor(context, binder, toolsets, self.max_tools, self.governance)
         graph = build_graph(
             ModelNode(context, binder, agent, self.gate, policy_reply, meter, self.retry, self.messages),
-            executor,
+            executor.run,
             self.checkpointer,
         )
         if resume:
@@ -194,6 +208,46 @@ class RunExecutor:
             elif isinstance(message, ToolMessage):
                 outstanding.pop(message.tool_call_id, None)
         return outstanding
+
+    def _research(
+        self, agent: ResearchAgent, request: RunRequest, context: RunContext, meter: UsageMeter, previous: str
+    ) -> str:
+        """Run a research agent: the model builds a task graph and works through it (see ``dynamic``)."""
+
+        def invoke(model: Any, prompt: list[BaseMessage], ctx: RunContext, span: Span) -> AIMessage:
+            return invoke_with_retry(model, prompt, ctx, self.gate, self.retry, self.messages, span)
+
+        def bind_tools(
+            ctx: RunContext, toolsets: dict[str, Toolset], base: str
+        ) -> tuple[Any, Callable[..., list[ToolMessage]], str]:
+            binder = ToolsetBinder(self.provider, toolsets, base, self.context_window, expose_meta_tool=False)
+            binder.fit(list(toolsets))
+            tools = ToolExecutor(ctx, binder, toolsets, self.max_tools, self.governance)
+            system = binder.binding.system.content
+            return binder.binding.model, tools.run, system if isinstance(system, str) else base
+
+        run = ResearchRun(
+            agent,
+            self.provider,
+            context,
+            invoke=invoke,
+            add_usage=meter.add,
+            check_budget=meter.check,
+            bind_tools=bind_tools,
+            previous=previous,
+        )
+        return run.execute(request.text)
+
+    def _record_turn(self, config: RunnableConfig, request: RunRequest, reply: str) -> None:
+        """Add a research turn to the conversation, so follow-up messages see the question and the answer."""
+
+        def no_model(state: MessagesState) -> dict[str, list[AIMessage]]:
+            return {"messages": []}
+
+        graph = build_graph(no_model, lambda calls: [], self.checkpointer)
+        self._repair_interrupted(graph, config)
+        turn = [HumanMessage(content=request.text, id=request.run_id), AIMessage(content=reply)]
+        graph.update_state(config, {"messages": turn}, as_node="agent")
 
     @classmethod
     def _repair_interrupted(cls, graph: AgentGraph, config: RunnableConfig) -> None:

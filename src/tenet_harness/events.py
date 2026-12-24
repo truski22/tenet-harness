@@ -24,6 +24,11 @@ __all__ = [
     "DoneEvent",
     "ErrorEvent",
     "FinalStatus",
+    "GraphPlan",
+    "GraphPlanEvent",
+    "GraphRejection",
+    "GraphTask",
+    "GraphTaskEvent",
     "LoopDetectedEvent",
     "MemoryFailedEvent",
     "MemoryQueuedEvent",
@@ -104,6 +109,7 @@ class BaseEvent(BaseModel):
     sequence: int = Field(ge=1)
     run_id: str
     thread_id: str
+    task: str | None = None  # in research runs: the graph task the event belongs to (tool calls of a worker)
 
 
 class StartEvent(BaseEvent):
@@ -193,6 +199,55 @@ class ModelRetryEvent(BaseEvent):
     data: RetryInfo
 
 
+class GraphTask(BaseModel):
+    """A task the planner added to a research graph."""
+
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    question: str
+    depends_on: list[str] = Field(default_factory=list)
+    worker: str
+    depth: int = Field(ge=1)
+    reason: str = ""
+
+
+class GraphRejection(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    reason: str
+
+
+class GraphPlan(BaseModel):
+    """One planning round: the tasks accepted, those refused and why, and whether planning is complete."""
+
+    model_config = ConfigDict(frozen=True)
+
+    round: int = Field(ge=1)
+    added: list[GraphTask] = Field(default_factory=list)
+    rejected: list[GraphRejection] = Field(default_factory=list)
+    done: bool = False
+
+
+class GraphPlanEvent(BaseEvent):
+    """The planner of a research run added tasks to its graph (or decided it has enough)."""
+
+    type: Literal["graph_plan"] = "graph_plan"
+    message: str | None = None
+    data: GraphPlan
+
+
+class GraphTaskEvent(BaseEvent):
+    """A research task started (``running``) or finished: ``done`` (result in ``text``) or ``failed``."""
+
+    type: Literal["graph_task"] = "graph_task"
+    name: str
+    status: Literal["running", "done", "failed"]
+    text: str | None = None
+    message: str | None = None
+
+
 class ApprovalRequiredEvent(BaseEvent):
     type: Literal["approval_required"] = "approval_required"
     name: str
@@ -233,6 +288,8 @@ EVENT_MODELS: tuple[type[BaseEvent], ...] = (
     LoopDetectedEvent,
     BudgetExceededEvent,
     ModelRetryEvent,
+    GraphPlanEvent,
+    GraphTaskEvent,
     ApprovalRequiredEvent,
     ApprovalResolvedEvent,
     DoneEvent,
@@ -256,6 +313,8 @@ TypedRunEvent = Annotated[
     | LoopDetectedEvent
     | BudgetExceededEvent
     | ModelRetryEvent
+    | GraphPlanEvent
+    | GraphTaskEvent
     | ApprovalRequiredEvent
     | ApprovalResolvedEvent
     | DoneEvent,

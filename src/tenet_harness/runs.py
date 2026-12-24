@@ -39,10 +39,13 @@ class RunEvent(BaseModel):
         "loop_detected",
         "budget_exceeded",
         "model_retry",
+        "graph_plan",
+        "graph_task",
     ]
     text: str | None = None
     message: str | None = None
     name: str | None = None
+    task: str | None = None
     status: str | None = None
     data: Any = None
 
