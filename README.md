@@ -152,6 +152,18 @@ plan ──► work (task a) ──┐          a ─┐
 - **Limitation.** A research run that is waiting for an approval when the runtime stops is not resumed after a
   restart (ordinary runs are); see `PLAN.md` (D4).
 
+**Seeing the graph.** The events are the record, so the graph can be rebuilt at any time, while the run is going or
+long after, in any process:
+
+- `runtime.graph(run_id)` or `graph_from_events(events)` return a `TaskGraph` with every task's status, result,
+  depth and round, plus the planning rounds with their notes and refusals.
+- `tenet graph <run_id> --format mermaid|json|outline` prints it, and `GET /v1/runs/{id}/graph` serves it.
+- `tenet run` shows the graph growing: `◆ plan round 1: +spain, +norway, +compare (after spain, norway)`, then
+  `▶`, `✓` and `✗` per task, and worker tool calls as `[spain] → kb_search`.
+
+[`examples/research_agent.py`](examples/research_agent.py) runs offline. A disputed finding makes its planner add
+a second round.
+
 For tests, `tenet_harness.testing.ScriptedProvider(responder)` answers each call from a function of
 `call.role`, which is `planner`, `synthesis` or `worker:<task-id>` (`agent` for ordinary runs), and of the
 prompt. Tests of parallel workers are deterministic that way, whatever order the calls arrive in.
@@ -216,6 +228,7 @@ named as `module:attribute` or `path/to/file.py:attribute`.
 tenet run app.py:app "Close OPS-42" --db tenet.sqlite     # streams tool calls and the reply
 tenet run app.py:app "..." --approvals reject --json       # never prompt; events as JSON lines
 tenet events r-1a2b3c --db tenet.sqlite --after 10         # replay a stored run
+tenet graph r-1a2b3c --db tenet.sqlite --format mermaid     # the task graph of a research run (json, outline)
 tenet eval suite.yaml --app ollama.py:app --app claude.py:app --repeat 5 --markdown report.md
 tenet serve app.py:app --db tenet.sqlite                   # HTTP API, see below
 tenet mcp app.py:app                                       # the agent's tools for MCP clients (stdio)
@@ -299,6 +312,7 @@ curl -H "$H" -d '{"actor": "alice", "note": "checked"}' localhost:8080/v1/approv
 | `GET /v1/runs/{id}` | the run record: status, token usage |
 | `GET /v1/runs/{id}/events?after=` | `text/event-stream`: one frame per event (`id:` is the sequence number, `event:` the type, `data:` the JSON event), until the run is no longer active |
 | `POST /v1/runs/{id}/cancel` | `{"run_id", "cancelling"}`; `202` when an active run was asked to stop |
+| `GET /v1/runs/{id}/graph?format=` | the task graph of a research run, rebuilt from its events: `{"run_id", "tasks", "rounds", "mermaid"}`, or Mermaid text with `format=mermaid`. `404 NOT_A_RESEARCH_RUN` for other runs |
 | `GET /v1/approvals?status=&run_id=` | `{"approvals": [...]}`, oldest first, arguments already redacted |
 | `GET /v1/approvals/{id}` | one request |
 | `POST /v1/approvals/{id}/approve` · `/reject` | the decided request; body `{"actor", "note"}`, both optional |
