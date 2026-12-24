@@ -77,6 +77,7 @@ def _research_summary(runs: list[dict[str, Any]]) -> dict[str, Any]:
         "runs": len(runs),
         "mean_tasks": average("tasks"),
         "mean_rounds": average("rounds"),
+        "mean_task_tokens": average("task_tokens"),
         "coverage": average("coverage"),
         "cited_share": average("cited_share"),
         "runs_with_failed_tasks": sum(run["failed"] > 0 for run in runs),
@@ -147,6 +148,7 @@ def render_markdown(report: dict[str, Any], comparison: dict[str, Any] | None = 
             f"| Research runs: mean tasks / mean planning rounds | {research['mean_tasks']} / "
             f"{research['mean_rounds']} |",
             f"| Research coverage (required sub-questions investigated) | {pct(research['coverage'])} |",
+            f"| Research: mean tokens spent by tasks per run | {research['mean_task_tokens']} |",
             f"| Finished tasks cited in the reply | {pct(research['cited_share'])} |",
             f"| Research runs with failed tasks | {research['runs_with_failed_tasks']} |",
         ]

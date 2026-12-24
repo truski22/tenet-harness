@@ -51,6 +51,7 @@ def graph_from_events(events: Iterable[StoredEvent | dict[str, Any]]) -> TaskGra
         elif isinstance(event, GraphTaskEvent) and graph is not None and event.name in graph.tasks:
             node = graph.tasks[event.name]
             node.status = event.status
+            node.tokens += event.tokens or 0
             if event.status == "done":
                 node.result = event.text or ""
             elif event.status == "failed":

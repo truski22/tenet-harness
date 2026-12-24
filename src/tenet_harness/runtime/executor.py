@@ -224,9 +224,9 @@ class RunExecutor:
             return invoke_with_retry(model, prompt, ctx, self.gate, self.retry, self.messages, span)
 
         def bind_tools(
-            ctx: RunContext, toolsets: dict[str, Toolset], base: str
+            ctx: RunContext, toolsets: dict[str, Toolset], base: str, provider: Provider
         ) -> tuple[Any, Callable[..., list[ToolMessage]], str]:
-            binder = ToolsetBinder(self.provider, toolsets, base, self.context_window, expose_meta_tool=False)
+            binder = ToolsetBinder(provider, toolsets, base, self.context_window, expose_meta_tool=False)
             binder.fit(list(toolsets))
             tools = ToolExecutor(ctx, binder, toolsets, self.max_tools, self.governance)
             system = binder.binding.system.content

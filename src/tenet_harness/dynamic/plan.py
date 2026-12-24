@@ -59,6 +59,7 @@ class TaskNode:
     result: str = ""
     error: str = ""
     attempts: int = 1
+    tokens: int = 0  # model tokens over every attempt
 
     @property
     def id(self) -> str:
@@ -77,6 +78,7 @@ class TaskNode:
             "result": self.result,
             "error": self.error,
             "attempts": self.attempts,
+            "tokens": self.tokens,
         }
 
 
