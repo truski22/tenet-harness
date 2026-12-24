@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from langchain_core.messages import SystemMessage
 from pydantic import BaseModel, ValidationError
@@ -198,15 +200,27 @@ def test_graph_limits_are_validated():
 def test_planner_replies_are_read_with_or_without_surrounding_prose():
     from tenet_harness.dynamic.executor import parse_plan
 
-    assert parse_plan('{"tasks": [], "done": true}').done
+    assert parse_plan('{"tasks": [], "done": true}')[0].done
     fenced = 'Here is the plan:\n```json\n{"tasks": [{"id": "a", "question": "Why?"}]}\n```'
-    assert [t.id for t in parse_plan(fenced).tasks] == ["a"]
+    assert [t.id for t in parse_plan(fenced)[0].tasks] == ["a"]
     with pytest.raises(ValueError, match="no JSON object"):
         parse_plan("I would research prices first.")
     with pytest.raises(ValueError, match="not text"):
         parse_plan([{"type": "text", "text": "{}"}])
+    tasks = [{"id": "BAD ID", "question": "Why?"}, {"id": "ok", "question": "Fine?"}, "junk"]
+    step, invalid = parse_plan(json.dumps({"tasks": tasks, "retry": ["x"]}))
+    assert [t.id for t in step.tasks] == ["ok"] and step.retry == ["x"]
+    assert [(r.task_id, r.reason.split(":")[0]) for r in invalid] == [
+        ("BAD ID", "invalid task"),
+        ("#3", "invalid task"),
+    ]
+    assert "id: String should match pattern" in invalid[0].reason
+    with pytest.raises(ValueError, match="not a JSON object"):
+        parse_plan("[1, 2]")
+    with pytest.raises(ValueError, match="'tasks' must be a list"):
+        parse_plan('{"tasks": "a"}')
     with pytest.raises(ValidationError):
-        parse_plan('{"tasks": [{"id": "BAD ID", "question": "Why?"}]}')
+        parse_plan('{"tasks": [], "done": "maybe"}')
 
 
 def test_scripted_provider_tells_roles_apart_and_records_calls():
@@ -233,3 +247,24 @@ def test_scripted_provider_tells_roles_apart_and_records_calls():
     turn = [HumanMessage(content="q"), AIMessage(content=""), ToolMessage(content="r1", tool_call_id="1")]
     provider.chat().invoke(turn)
     assert provider.calls[-1].tool_results == ["r1"] and provider.calls[-1].text == "r1"
+
+
+def test_failed_tasks_can_be_retried_a_limited_number_of_times():
+    g = graph(max_retries=1)
+    g.apply(step({"id": "a", "question": "Question A"}, {"id": "b", "question": "Question B"}), 1)
+    g.finish("a", error="timeout")
+    retried, refused = g.retry(["a", "a", "b", "zzz"])
+    assert (
+        [n.id for n in retried] == ["a"] and g.tasks["a"].status == "pending" and g.tasks["a"].attempts == 2
+    )
+    assert [(r.task_id, r.reason) for r in refused] == [
+        ("b", "cannot retry: the task is pending"),
+        ("zzz", "cannot retry: unknown task"),
+    ]
+    g.finish("a", error="timeout again")
+    assert g.retry(["a"])[1][0].reason == "cannot retry: retried 1 time(s)"
+    assert g.tasks["a"].to_dict()["attempts"] == 2
+    with pytest.raises(ValueError, match="max_retries must not be negative"):
+        GraphLimits(max_retries=-1)
+    with pytest.raises(ValueError, match="task_max_tokens must be at least 1"):
+        GraphLimits(task_max_tokens=0)
