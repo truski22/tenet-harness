@@ -247,6 +247,7 @@ class GraphTaskEvent(BaseEvent):
     status: Literal["running", "done", "failed"]
     text: str | None = None
     message: str | None = None
+    tokens: int | None = None  # model tokens the attempt used (reported by the provider, else estimated)
 
 
 class ApprovalRequiredEvent(BaseEvent):

@@ -73,7 +73,9 @@ results support, cite the tasks you rely on as [task-id], point out disagreement
 remains unknown. Do not mention the planning process."""
 
 Invoke = Callable[[Any, list[BaseMessage], RunContext, Span], AIMessage]
-ToolBinder = Callable[[RunContext, dict[str, Toolset], str], tuple[Any, Callable[..., list[Any]], str]]
+ToolBinder = Callable[
+    [RunContext, dict[str, Toolset], str, Provider], tuple[Any, Callable[..., list[Any]], str]
+]
 
 
 class ResearchState(TypedDict, total=False):
@@ -181,6 +183,8 @@ class ResearchRun:
         self.domain = ""
         self.answer = ""
         self.interrupted: list[TaskNode] = []
+        # Tokens of each task's current attempt; written by that task's worker thread only.
+        self.task_tokens: dict[str, int] = {}
 
     def restore(self, events: list[StoredEvent]) -> None:
         """Continue the run recorded in ``events`` (after a crash, a shutdown or a decided approval).
@@ -265,7 +269,8 @@ class ResearchRun:
         """Apply the finished wave; plan another round when nothing is ready and rounds remain."""
         finished = state.get("finished", [])
         for outcome in finished[state.get("applied", 0) :]:
-            self.graph.finish(outcome["id"], outcome.get("result", ""), outcome.get("error", ""))
+            node = self.graph.finish(outcome["id"], outcome.get("result", ""), outcome.get("error", ""))
+            node.tokens += self.task_tokens.get(node.id, 0)
         if not self.graph.ready() and not self.planning_done and self.rounds < self.limits.max_rounds:
             self._plan_round()
         return {"applied": len(finished)}
@@ -289,11 +294,13 @@ class ResearchRun:
             name = type(exc).__name__
             log.warning("Task %s of run %s failed (%s)", node.id, self.context.run_id, name)
             error = f"The task failed ({name})."
-            self.context.emit("graph_task", name=node.id, status="failed", message=error)
+            tokens = self.task_tokens.get(node.id)
+            self.context.emit("graph_task", name=node.id, status="failed", message=error, tokens=tokens)
             return {"finished": [{"id": node.id, "error": error}]}
         # Recorded as soon as the task ends, not when its wave does: a crash mid-wave keeps finished work.
         result = result[: self.limits.result_chars]
-        self.context.emit("graph_task", name=node.id, status="done", text=result)
+        tokens = self.task_tokens.get(node.id)
+        self.context.emit("graph_task", name=node.id, status="done", text=result, tokens=tokens)
         return {"finished": [{"id": node.id, "result": result}]}
 
     def synthesize_node(self, state: ResearchState) -> dict[str, Any]:
@@ -307,7 +314,8 @@ class ResearchRun:
         attributes = {"tenet.graph.tasks": len(self.graph.tasks)}
         with context.tracer.span("research_synthesis", attributes, parent=context.span) as span:
             self.check_budget()
-            reply = self.invoke(self.provider.chat(), prompt, context, span)
+            model = self.agent.provider_for("synthesis", self.provider).chat()
+            reply = self.invoke(model, prompt, context, span)
             self.add_usage(prompt, reply)
         if not isinstance(reply.content, str):
             raise ValueError("The synthesis reply is not text.")
@@ -383,7 +391,7 @@ class ResearchRun:
 
     def _ask_planner(self, prompt: list[BaseMessage], span: Span) -> tuple[PlanStep, list[Rejection]]:
         """One planner call; if the reply is not a valid plan, show the planner its mistake once."""
-        model = self.provider.chat(structured=True)
+        model = self.agent.provider_for("planner", self.provider).chat(structured=True)
         for attempt in (1, 2):
             self.check_budget()
             reply = self.invoke(model, prompt, self.context, span)
@@ -446,18 +454,22 @@ class ResearchRun:
             for dep in self.graph.dependency_results(node):
                 outcome = dep.result if dep.status == "done" else f"(this task failed: {dep.error})"
                 inputs += f"\n\nResult of task {dep.id} ({dep.spec.question}):\n{outcome}"
-            model, run_tools, system = self.bind_tools(context, toolsets, base)
+            provider = self.agent.provider_for(f"worker:{worker.id}", self.provider)
+            model, run_tools, system = self.bind_tools(context, toolsets, base, provider)
             conversation: list[BaseMessage] = [
                 SystemMessage(content=system, id=f"tenet-worker:{node.id}"),
                 HumanMessage(content=f"Task {node.id}: {node.spec.question}{inputs}"),
             ]
             spent, cap = 0, self.limits.task_max_tokens
+            self.task_tokens[node.id] = 0
             for _ in range(self.limits.worker_max_steps):
                 context.check()
                 self.check_budget()
                 reply = self.invoke(model, conversation, context, span)
                 self.add_usage(conversation, reply)
                 spent += reply_tokens(conversation, reply)
+                self.task_tokens[node.id] = spent
+                span.set_attribute("tenet.graph.task_tokens", spent)
                 if cap is not None and spent > cap:
                     span.set_error("task token budget exceeded")
                     raise TaskBudgetExceeded(f"Task {node.id} used {spent} tokens (limit {cap}).")

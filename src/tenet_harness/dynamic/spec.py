@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from ..agents import AgentDefinition
+from ..providers.base import Provider, capabilities_of
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 
@@ -52,18 +53,25 @@ class GraphLimits:
             raise ValueError("result_chars must be at least 200.")
 
 
+def _check_provider(provider: object, role: str) -> None:
+    if not isinstance(provider, Provider):
+        raise TypeError(f"The {role} provider must implement chat(); got {type(provider).__name__}.")
+
+
 @dataclass(frozen=True)
 class Worker:
     """A kind of task the planner can hand out: what it is for, which toolsets it uses and how to work.
 
     ``toolsets`` are ids of the agent's toolsets. A worker with none answers from the model alone (to compare,
-    summarise or reason over the results of the tasks it depends on).
+    summarise or reason over the results of the tasks it depends on). ``provider`` gives the worker its own
+    model (a cheap one for searches, say); by default it uses the runtime's.
     """
 
     id: str
     description: str
     toolsets: tuple[str, ...] = ()
     instructions: str = ""
+    provider: Provider | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -81,6 +89,8 @@ class ResearchAgent(AgentDefinition):
     limits: GraphLimits = field(default_factory=GraphLimits)
     planner_instructions: str = ""
     synthesis_instructions: str = ""
+    planner_provider: Provider | None = field(default=None, compare=False, repr=False)
+    synthesis_provider: Provider | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if not self.workers:
@@ -94,6 +104,23 @@ class ResearchAgent(AgentDefinition):
         for worker in self.workers:
             if missing := [t for t in worker.toolsets if t not in known]:
                 raise ValueError(f"Worker {worker.id} uses unknown toolsets: {', '.join(missing)}")
+            if worker.provider is not None:
+                _check_provider(worker.provider, f"worker {worker.id}")
+                if worker.toolsets and not capabilities_of(worker.provider).tool_calling:
+                    raise ValueError(f"Worker {worker.id} has toolsets but its provider cannot call tools.")
+        for role, provider in (("planner", self.planner_provider), ("synthesis", self.synthesis_provider)):
+            if provider is not None:
+                _check_provider(provider, role)
+
+    def provider_for(self, role: str, default: Provider) -> Provider:
+        """The provider of ``planner``, ``synthesis`` or ``worker:<id>``; ``default`` when none is set."""
+        if role == "planner":
+            chosen = self.planner_provider
+        elif role == "synthesis":
+            chosen = self.synthesis_provider
+        else:
+            chosen = self.worker(role.removeprefix("worker:")).provider
+        return chosen or default
 
     def worker(self, worker_id: str | None) -> Worker:
         """The worker with this id; the first worker when ``None``."""
