@@ -14,6 +14,8 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from ..agents import Registry
+from ..dynamic.plan import TaskGraph
+from ..dynamic.replay import graph_from_events
 from ..errors import BusyError, RunRejected
 from ..events import StoredEvent, load_events
 from ..messages import Messages
@@ -284,6 +286,17 @@ class Runtime:
         ``UnknownEvent`` rather than raising.
         """
         return load_events(self.store.events(run_id, after))
+
+    def all_events(self, run_id: str) -> list[StoredEvent]:
+        """Every event of the run, reading the store page by page."""
+        events: list[StoredEvent] = []
+        while page := self.events(run_id, events[-1].sequence if events else 0):
+            events += page
+        return events
+
+    def graph(self, run_id: str) -> TaskGraph | None:
+        """The task graph of a research run, rebuilt from its events (``None`` for other runs)."""
+        return graph_from_events(self.all_events(run_id))
 
     def audit_log(self, run_id: str | None = None) -> list[dict[str, Any]]:
         return self.store.audit_entries(run_id)

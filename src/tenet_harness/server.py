@@ -33,7 +33,7 @@ from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, StreamingResponse
+from starlette.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -173,6 +173,20 @@ def create_app(
     def get_run(request: Request) -> JSONResponse:
         return JSONResponse(run_record(request.path_params["run_id"]))
 
+    def get_graph(request: Request) -> Response:
+        """The task graph of a research run, rebuilt from its events (JSON; Mermaid with ?format=mermaid)."""
+        run_id = request.path_params["run_id"]
+        run_record(run_id)
+        form = request.query_params.get("format", "json")
+        if form not in {"json", "mermaid"}:
+            raise HttpError(400, "INVALID_FORMAT", "format must be json or mermaid.")
+        graph = runtime.graph(run_id)
+        if graph is None:
+            raise HttpError(404, "NOT_A_RESEARCH_RUN", "This run built no task graph.")
+        if form == "mermaid":
+            return PlainTextResponse(graph.to_mermaid() + "\n", media_type="text/vnd.mermaid")
+        return JSONResponse({"run_id": run_id, **graph.to_dict(), "mermaid": graph.to_mermaid()})
+
     def cancel_run(request: Request) -> JSONResponse:
         run_id = request.path_params["run_id"]
         run_record(run_id)
@@ -251,6 +265,7 @@ def create_app(
             Route("/v1/runs", submit_run, methods=["POST"]),
             Route("/v1/runs/{run_id}", get_run, methods=["GET"]),
             Route("/v1/runs/{run_id}/events", stream_events, methods=["GET"]),
+            Route("/v1/runs/{run_id}/graph", get_graph, methods=["GET"]),
             Route("/v1/runs/{run_id}/cancel", cancel_run, methods=["POST"]),
             Route("/v1/approvals", list_approvals, methods=["GET"]),
             Route("/v1/approvals/{approval_id}", get_approval, methods=["GET"]),

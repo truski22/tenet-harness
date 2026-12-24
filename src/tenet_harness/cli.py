@@ -32,6 +32,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 
 from . import __version__
 from .agents import Registry
+from .dynamic.replay import graph_from_events
 from .errors import HarnessError
 from .evaluation import (
     EvalCase,
@@ -48,6 +49,8 @@ from .events import (
     BudgetExceededEvent,
     DoneEvent,
     ErrorEvent,
+    GraphPlanEvent,
+    GraphTaskEvent,
     LoopDetectedEvent,
     ReplyEvent,
     ResetEvent,
@@ -126,9 +129,26 @@ def describe(event: StoredEvent) -> str | None:
         case TokenEvent() | ResetEvent():
             return None
         case ToolStartEvent(name=name):
-            return f"→ {name}"
+            return f"{_task(event)}→ {name}"
         case ToolResultEvent(name=name, status=status):
-            return f"← {name}: {status}"
+            return f"{_task(event)}← {name}: {status}"
+        case GraphPlanEvent(data=plan, message=note):
+            added = ", ".join(
+                f"+{t.id}" + (f" (after {', '.join(t.depends_on)})" if t.depends_on else "")
+                for t in plan.added
+            )
+            line = f"◆ plan round {plan.round}: {added or 'no new tasks'}"
+            if plan.rejected:
+                line += " · refused: " + ", ".join(f"{r.id} ({r.reason})" for r in plan.rejected)
+            if plan.done:
+                line += " · planning done"
+            return line + (f"\n  {note}" if note else "")
+        case GraphTaskEvent(name=name, status="running"):
+            return f"  ▶ {name}"
+        case GraphTaskEvent(name=name, status="done"):
+            return f"  ✓ {name}"
+        case GraphTaskEvent(name=name, message=message):
+            return f"  ✗ {name}: {message}"
         case ReplyEvent(text=text):
             return text
         case ApprovalRequiredEvent(name=name, message=message, data=data):
@@ -148,6 +168,12 @@ def describe(event: StoredEvent) -> str | None:
             return f"[unknown event {kind!r}]"
         case _:
             return None
+
+
+def _task(event: StoredEvent) -> str:
+    """``[task-id] `` for the tool events of a research worker, empty otherwise."""
+    task = getattr(event, "task", None)
+    return f"[{task}] " if task else ""
 
 
 def _emit(event: StoredEvent, as_json: bool, out: TextIO) -> None:
@@ -233,6 +259,21 @@ def command_events(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
     events = _all_events(lambda after: load_events(store.events(args.run_id, max(after, args.after))))
     for event in events:
         _emit(event, args.json, out)
+    return EXIT_OK
+
+
+def command_graph(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
+    path = Path(args.db)
+    if not path.is_file():
+        raise CliError(f"Database not found: {path}")
+    store = Store(path)
+    if store.run(args.run_id) is None:
+        raise CliError(f"No run {args.run_id!r} in {path}.")
+    graph = graph_from_events(_all_events(lambda after: load_events(store.events(args.run_id, after))))
+    if graph is None:
+        raise CliError(f"Run {args.run_id!r} is not a research run: it built no task graph.")
+    rendered = {"mermaid": graph.to_mermaid, "json": graph.to_json, "outline": graph.outline}[args.format]()
+    out.write(rendered + "\n")
     return EXIT_OK
 
 
@@ -407,6 +448,14 @@ def build_parser() -> argparse.ArgumentParser:
     events.add_argument("--after", type=int, default=0, help="only events after this sequence number")
     events.add_argument("--json", action="store_true", help="print events as JSON lines")
     events.set_defaults(handler=command_events)
+
+    graph = commands.add_parser("graph", help="print the task graph a research run built")
+    graph.add_argument("run_id")
+    graph.add_argument("--db", default="tenet.sqlite", help="SQLite database (default: %(default)s)")
+    graph.add_argument(
+        "--format", choices=["mermaid", "json", "outline"], default="mermaid", help="(default: %(default)s)"
+    )
+    graph.set_defaults(handler=command_graph)
 
     evaluate = commands.add_parser("eval", help="run a YAML suite against one or more apps")
     evaluate.add_argument("suite", help="YAML file with the cases")

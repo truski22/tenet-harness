@@ -94,6 +94,8 @@ class TaskGraph:
     limits: GraphLimits = field(default_factory=GraphLimits)
     workers: tuple[str, ...] = ("default",)
     tasks: dict[str, TaskNode] = field(default_factory=dict)
+    rounds: list[dict[str, Any]] = field(default_factory=list)
+    """Planning rounds as recorded in ``graph_plan`` events: round, note, refused tasks, done."""
 
     def apply(self, step: PlanStep, round_number: int) -> tuple[list[TaskNode], list[Rejection]]:
         """Accept the tasks of ``step`` that fit the rules and limits; reject the others with a reason."""
@@ -173,7 +175,7 @@ class TaskGraph:
         return "\n".join(lines)
 
     def to_dict(self) -> dict[str, Any]:
-        return {"tasks": [node.to_dict() for node in self.tasks.values()]}
+        return {"tasks": [node.to_dict() for node in self.tasks.values()], "rounds": list(self.rounds)}
 
     def to_json(self) -> str:
         return json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
