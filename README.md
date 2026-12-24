@@ -13,7 +13,7 @@ toolkit. Python, built on LangGraph.
 | Concern | What the harness provides |
 | --- | --- |
 | Tool contracts | `Tool`, `Toolset`, `Effect` (read / write / destructive), validated pydantic inputs, `ToolResult` with explicit status |
-| Bounded runs | Tool-call budget, per-run deadline, per-run cooperative cancellation, no automatic replay of side-effecting tools |
+| Bounded runs | Tool-call budget, per-run deadline, per-run cooperative cancellation, no automatic replay of side-effecting tools, retries with backoff for transient model failures |
 | Concurrency | `max_concurrent_runs` (one active run per conversation) and a shared `ModelGate` that limits simultaneous model calls; `Runtime.exclusive()` for safe model switches |
 | Context control | Per-turn toolset routing (keyword and embedding routers), history trimming to a token budget, `use_toolset` meta-tool for on-demand tools |
 | Governance | Policy-as-code (YAML, first match wins, external writes need approval by default), human approval checkpoints, loop and failure detection, per-run and per-day token budgets, append-only audit log with secret redaction. See [docs/governance.md](docs/governance.md) |
@@ -63,6 +63,34 @@ A custom provider needs only `chat(structured=False)` and may expose a `capabili
 the tool-calling `BaseChatModel`; `chat(structured=True)` returns a `StructuredModel` (anything with
 `invoke(messages) -> AIMessage` whose reply is one JSON object), which adapters without a JSON mode satisfy with a wrapper.
 
+### Retries and timeouts
+
+Model calls that fail for a transient reason (HTTP 408/409/425/429/5xx and 529, timeouts, dropped connections,
+and the SDKs' `RateLimitError`, `APITimeoutError` and similar) are retried by the runtime, whatever the provider.
+Bad requests, authentication errors and bugs fail at once.
+
+```python
+from tenet_harness import RetryPolicy, Runtime
+
+runtime = Runtime(registry, provider, store, retry=RetryPolicy(max_attempts=4, initial_delay=1, max_delay=30))
+runtime = Runtime(registry, provider, store, retry=None)   # no retries
+```
+
+- **Backoff:** waits double from `initial_delay` up to `max_delay`, minus up to `jitter` (25 %) at random, and
+  are never shorter than a server's `Retry-After`. The default is 3 attempts.
+- **Bounded by the run:** a retry whose wait would end after the run deadline (`run_timeout`) is not attempted.
+  The run fails with `MODEL_UNAVAILABLE` and the `Messages.model_unavailable` text instead of hanging.
+- **Visible:** each retry emits a `model_retry` event (attempt, delay, error type; never the error message,
+  which may echo the prompt) and sets `tenet.model.retries` on the `chat` span. Text streamed by a failed attempt
+  is followed by `reset`, so clients show only the attempt that succeeded.
+- **Fair:** the model slot is released while waiting, and cancelling a run interrupts its wait.
+- **Timeouts:** each request is bounded by its provider's `timeout` (120 s for OpenAI-compatible and Anthropic,
+  required for Ollama). A timed-out request counts as a transient failure.
+- **SDK retries:** the OpenAI and Anthropic SDKs also retry on their own (`max_retries=2`). Pass `max_retries=0`
+  to their adapters to leave retrying to the runtime alone.
+- **Testing:** `FakeProvider` accepts exceptions in its script, so `FakeProvider([RateLimited(), AIMessage("Hi")])`
+  fails once and then answers.
+
 Toolset fields: `summary` (shown by `use_toolset`), `keywords` / `examples` (routing),
 `instructions` (appended to the prompt only when active), `max_result_chars` (results are truncated),
 `available` (unconfigured toolsets are never bound) and `external`. Raise `ToolError` for expected
@@ -111,7 +139,7 @@ for event in runtime.events(run_id):
 ```
 
 Types: `start`, `resumed`, `suspended`, `reset`, `token`, `tool_start`, `tool_result`, `reply`, `memory_queued`,
-`memory_saved`, `memory_failed`, `warning`, `error`, `loop_detected`, `budget_exceeded`, `approval_required`,
+`memory_saved`, `memory_failed`, `warning`, `error`, `loop_detected`, `budget_exceeded`, `model_retry`, `approval_required`,
 `approval_resolved` and `done` (always last). `parse_event` is strict. `load_event` / `load_events` read events
 written by older versions: unknown fields are dropped, and anything that still does not fit comes back as an
 `UnknownEvent` with the raw payload instead of raising. `store.events()` keeps returning plain dictionaries, and
@@ -245,7 +273,7 @@ Each run is one trace: an `invoke_agent <agent>` span with a `chat <model>` chil
 | Span | Attributes |
 | --- | --- |
 | `invoke_agent` | `tenet.run.id`, `tenet.thread.id`, `gen_ai.agent.id`, `tenet.run.resumed`, `tenet.run.status` (`completed`, `failed`, `cancelled`, `suspended`), `tenet.run.stop_reason`, `gen_ai.usage.input_tokens` / `output_tokens`, `tenet.model.calls` |
-| `chat` | `gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens` / `output_tokens`, `gen_ai.response.finish_reasons`, `tenet.model.tool_calls` |
+| `chat` | `gen_ai.operation.name`, `gen_ai.request.model`, `gen_ai.usage.input_tokens` / `output_tokens`, `gen_ai.response.finish_reasons`, `tenet.model.tool_calls`, `tenet.model.retries` |
 | `execute_tool` | `gen_ai.tool.name`, `gen_ai.tool.call.id`, `tenet.toolset.id`, `tenet.toolset.external`, `tenet.tool.effect`, `tenet.policy.decision` (`allow`, `deny`, `require_approval`, `not_permitted`, `loop_blocked`), `tenet.policy.rule_id`, `tenet.approval.status`, `tenet.tool.status`, `tenet.tool.resumed` |
 
 Names follow the OpenTelemetry GenAI semantic conventions where they exist. Spans never carry prompts, replies, tool
