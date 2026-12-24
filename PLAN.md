@@ -33,7 +33,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
         task spans in traces, runnable `examples/research_agent.py`
   - [x] D4 — Robustness: planner output repair, failed tasks retried or replaced by the planner, per-task token
         budget, crash recovery from the graph checkpoint
-  - [ ] D5 — Evaluation of research runs (sub-question coverage, grounding in task results) and an architecture
+  - [x] D5 — Evaluation of research runs (sub-question coverage, grounding in task results) and an architecture
         doc for dynamic graphs
 - [ ] Day 18 — Dockerfile and docker-compose example (server + Postgres), image build in CI
 - [ ] Day 19 — Helm chart, linted in CI
