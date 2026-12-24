@@ -6,7 +6,7 @@ from tenet_harness.evaluation import Observation, render_markdown, score, summar
 from tenet_harness.evaluation.research import research_metrics, research_problems
 
 
-def task(task_id, question, status="done", result="", depth=1, attempts=1):
+def task(task_id, question, status="done", result="", depth=1, attempts=1, tokens=100):
     return {
         "id": task_id,
         "question": question,
@@ -14,6 +14,7 @@ def task(task_id, question, status="done", result="", depth=1, attempts=1):
         "result": result,
         "depth": depth,
         "attempts": attempts,
+        "tokens": tokens,
     }
 
 
@@ -37,6 +38,7 @@ def test_metrics_describe_the_graph_and_the_reply():
         "failed": 1,
         "retried": 1,
         "max_depth": 2,
+        "task_tokens": 400,
         "citations": ["compare", "norway", "spain"],
         "cited_share": 1.0,
         "covered": 2,
@@ -107,6 +109,7 @@ def test_reports_summarise_research_runs():
         "runs": 2,
         "mean_tasks": 4,
         "mean_rounds": 2,
+        "mean_task_tokens": 400,
         "coverage": 0.75,
         "cited_share": 0.5,
         "runs_with_failed_tasks": 2,
@@ -115,6 +118,7 @@ def test_reports_summarise_research_runs():
     markdown = render_markdown({"meta": meta, "summary": summary})
     assert "| Research coverage (required sub-questions investigated) | 75.0% |" in markdown
     assert "| Research runs: mean tasks / mean planning rounds | 4 / 2 |" in markdown
+    assert "| Research: mean tokens spent by tasks per run | 400 |" in markdown
     plain = summarize(
         [{"id": "c", "category": "x", "critical": False, "runs": [score({}, observation(None))]}]
     )
