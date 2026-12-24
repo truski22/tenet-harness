@@ -43,6 +43,14 @@ def test_each_model_round_trips_through_json(kind):
             "data": {"approval_id": "a1", "effect": "write"},
         },
         "approval_resolved": {"name": "close", "status": "approved", "data": {"approval_id": "a1"}},
+        "graph_plan": {
+            "data": {
+                "round": 1,
+                "added": [{"id": "a", "question": "Why?", "worker": "w", "depth": 1}],
+                "done": False,
+            }
+        },
+        "graph_task": {"name": "a", "status": "done", "text": "found it"},
         "model_retry": {
             "message": "retrying",
             "data": {"attempt": 1, "delay": 0.5, "error_type": "Overloaded"},
