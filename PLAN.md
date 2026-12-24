@@ -23,6 +23,18 @@ One item per day, each delivered as a pull request merged into `main` with a gre
 - [x] Day 15 — Postgres `RunStore` (optional extra)
 - [x] Day 16 — Store contract suite runs on in-memory, SQLite and Postgres; Postgres service in CI
 - [x] Day 17 — Provider retries with backoff for transient errors, and timeouts
+- [ ] **Priority (requested by the owner): dynamic task graphs for research.** These items come before Day 18;
+      take them in order.
+  - [x] D1 — Graph model: `ResearchAgent`, `Worker`, `GraphLimits`, planner output (`PlanStep`, `TaskSpec`),
+        `TaskGraph` acceptance rules (acyclic by construction, limits, duplicates), outline, JSON and Mermaid export
+  - [ ] D2 — Dynamic executor: plan → parallel fan-out (LangGraph `Send`) → re-plan → synthesis, workers with
+        tools under policy, approvals and budgets, `graph_*` events, deterministic scripted provider for tests
+  - [ ] D3 — Surfaces: graph rebuilt from events, `tenet graph <run_id>` (Mermaid/JSON), `GET /v1/runs/{id}/graph`,
+        task spans in traces, runnable `examples/research_agent.py`
+  - [ ] D4 — Robustness: planner output repair, failed tasks retried or replaced by the planner, per-task token
+        budget, crash recovery from the graph checkpoint
+  - [ ] D5 — Evaluation of research runs (sub-question coverage, grounding in task results) and an architecture
+        doc for dynamic graphs
 - [ ] Day 18 — Dockerfile and docker-compose example (server + Postgres), image build in CI
 - [ ] Day 19 — Helm chart, linted in CI
 - [ ] Day 20 — Architecture doc, CHANGELOG, README roadmap update, release 0.2.0

@@ -96,6 +96,32 @@ Toolset fields: `summary` (shown by `use_toolset`), `keywords` / `examples` (rou
 `available` (unconfigured toolsets are never bound) and `external`. Raise `ToolError` for expected
 failures; unexpected exceptions become a generic error result and never leak details to the model.
 
+## Dynamic task graphs (research agents)
+
+A `ResearchAgent` does not follow a fixed loop: on every run a planner model builds a graph of tasks to research
+the request, workers carry the tasks out, the planner looks at what was found and may add tasks, and a final step
+writes the answer. The graph's shape depends on the question and on the findings; `GraphLimits` bound it.
+
+```python
+from tenet_harness.dynamic import GraphLimits, ResearchAgent, Worker
+
+agent = ResearchAgent(
+    "research", "Research", "Market research", toolsets=(web_search,),
+    context=lambda ctx: SystemMessage(content="You research B2B software markets."),
+    workers=(
+        Worker("search", "Finds facts on the web", toolsets=("web",)),
+        Worker("analyst", "Compares and reasons over findings"),     # no tools: works from the results it depends on
+    ),
+    limits=GraphLimits(max_tasks=12, max_depth=3, max_rounds=4, max_parallel=4),
+)
+```
+
+Each planning round returns a `PlanStep` (tasks with `id`, `question`, `depends_on`, `worker`). `TaskGraph.apply`
+accepts what fits and rejects the rest with a reason the planner reads next round. The graph is a DAG by construction,
+because a task may only depend on tasks that already exist or come earlier in the same step. Unknown workers,
+duplicate ids, repeated questions and anything past the task, depth or per-round limits are refused.
+`TaskGraph.to_mermaid()` and `to_json()` export the graph. The executor that runs it is being built (see `PLAN.md`).
+
 ## Storage
 
 Runs, events, approvals, the audit log and the memory queue live in a `RunStore`. `Store(path)` (SQLite) is the
@@ -325,6 +351,7 @@ tenet_harness/
                 events · history · memory (background worker)
   providers/    Provider protocol · Capabilities · Ollama, OpenAI-compatible and Anthropic adapters
   routing/      Router protocol · keyword, embedding and combined routers
+  dynamic/      research agents: workers, limits, the task graph and its acceptance rules
   storage/      RunStore protocol · SQLite implementation · PostgreSQL (optional `postgres` extra)
   evaluation/   scoring · stats · report · suite (runner) · matrix (cross-provider comparison)
   integrations/ Integration protocol, secrets
