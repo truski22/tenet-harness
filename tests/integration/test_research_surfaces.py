@@ -44,6 +44,7 @@ def test_the_example_plans_a_second_round_because_a_finding_is_disputed(capsys):
     assert "[compare] [norway] [norway-growth] [spain]" in out
     assert "t_spain --> t_compare" in out and ":::done" in out
     assert "[(1, ['spain', 'norway', 'compare']), (2, ['norway-growth']), (3, [])]" in out
+    assert "Sources:\n- [norway] kb/no-2025 — Norwegian housing survey" in out
 
 
 def test_cli_streams_the_graph_as_it_grows_and_prints_it_afterwards(tmp_path):
@@ -226,6 +227,7 @@ def test_tenet_eval_scores_research_runs(tmp_path):
     assert "| pass@1 (average run) | 100.0%" in out
     assert "| Research coverage (required sub-questions investigated) | 100.0% |" in out
     assert "| Finished tasks cited in the reply | 100.0% |" in out
+    assert "| Finished tasks backed by sources | 100.0% |" in out  # compare is backed by what it depends on
     report = json.loads((tmp_path / "r.json").read_text())["research-scripted"]
     assert (
         report["summary"]["research"]["mean_tasks"] == 4 and report["summary"]["research"]["mean_rounds"] == 3

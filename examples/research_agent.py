@@ -19,7 +19,7 @@ from pathlib import Path
 from langchain_core.messages import AIMessage, SystemMessage
 from pydantic import BaseModel
 
-from tenet_harness import Registry, RunRequest, Tool, ToolResult, Toolset
+from tenet_harness import Registry, RunRequest, Source, Tool, ToolResult, Toolset
 from tenet_harness.cli import CliApp
 from tenet_harness.dynamic import GraphLimits, ResearchAgent, Worker
 from tenet_harness.runtime import TERMINAL, Runtime
@@ -32,6 +32,11 @@ KNOWLEDGE = {
     "one survey says flat, another says +8%.",
     "norway-growth": "Norway growth, official statistics: +3% in 2025 (source: kb/ssb-2025).",
 }
+SOURCES = {
+    "spain": Source(ref="kb/es-2025", title="Spanish heat pump market report"),
+    "norway": Source(ref="kb/no-2025", title="Norwegian housing survey"),
+    "norway-growth": Source(ref="kb/ssb-2025", title="Statistics Norway"),
+}
 
 
 class Search(BaseModel):
@@ -39,8 +44,12 @@ class Search(BaseModel):
 
 
 def search(context, args: Search) -> ToolResult:
-    hits = [text for key, text in KNOWLEDGE.items() if key in args.query.lower()]
-    return ToolResult(status="success", data=hits or ["no results"])
+    keys = [key for key in KNOWLEDGE if key in args.query.lower()]
+    return ToolResult(
+        status="success",
+        data=[KNOWLEDGE[key] for key in keys] or ["no results"],
+        sources=[SOURCES[key] for key in keys],  # research runs list these under the answer
+    )
 
 
 kb = Toolset(
@@ -58,6 +67,7 @@ agent = ResearchAgent(
         Worker("analyst", "Compares and reconciles findings; no tools"),
     ),
     limits=GraphLimits(max_tasks=8, max_rounds=3, max_parallel=3),
+    list_sources=True,
 )
 
 
