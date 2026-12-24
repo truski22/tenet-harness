@@ -1,19 +1,27 @@
 """The agent loop as a LangGraph graph: model node, tools node, and the edge between them."""
 
+import logging
+from time import monotonic
 from typing import Any
 
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.messages.utils import count_tokens_approximately, trim_messages
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from ..agents import AgentDefinition
+from ..errors import ModelUnavailable
+from ..messages import Messages
 from ..runs import RunContext
+from ..telemetry import Span
 from .binding import ToolsetBinder
 from .budget import UsageMeter
 from .gate import ModelGate
+from .retry import NO_RETRY, RetryPolicy
 from .tool_executor import ToolExecutor
+
+log = logging.getLogger(__name__)
 
 
 class ModelNode:
@@ -27,9 +35,12 @@ class ModelNode:
         gate: ModelGate,
         policy_reply: str | None,
         meter: UsageMeter,
+        retry: RetryPolicy = NO_RETRY,
+        messages: Messages = Messages(),
     ):
         self.context, self.binder, self.agent = context, binder, agent
         self.gate, self.policy_reply, self.meter = gate, policy_reply, meter
+        self.retry, self.messages = retry, messages
 
     def __call__(self, state: MessagesState) -> dict[str, list[AIMessage]]:
         context = self.context
@@ -52,8 +63,7 @@ class ModelNode:
         attributes = {"gen_ai.operation.name": "chat", "gen_ai.request.model": str(model)}
         with context.tracer.span(f"chat {model}", attributes, parent=context.span) as span:
             before = (self.meter.input_tokens, self.meter.output_tokens)
-            with self.gate.slot(context.check):
-                result = binding.model.invoke(prompt)
+            result = self._invoke(binding.model, prompt, span)
             self.meter.add(prompt, result)
             span.set_attribute("gen_ai.usage.input_tokens", self.meter.input_tokens - before[0])
             span.set_attribute("gen_ai.usage.output_tokens", self.meter.output_tokens - before[1])
@@ -70,6 +80,43 @@ class ModelNode:
                 context.emit("reset")
                 result = result.model_copy(update={"content": checked})
         return {"messages": [result]}
+
+    def _invoke(self, model: Any, prompt: list[BaseMessage], span: Span) -> AIMessage:
+        """Call the model, retrying transient failures within the policy and the run deadline.
+
+        The model slot is released while waiting, so a backoff never blocks other runs. A cancel interrupts
+        the wait. Streamed tokens of a failed attempt are discarded by clients: the retry starts a new
+        message, which the executor announces with a ``reset`` event.
+        """
+        context, policy = self.context, self.retry
+        attempt = 1
+        while True:
+            try:
+                with self.gate.slot(context.check):
+                    result: AIMessage = model.invoke(prompt)
+                return result
+            except Exception as exc:
+                if not policy.retry_on(exc):
+                    raise
+                error_type = type(exc).__name__
+                if attempt >= policy.max_attempts:
+                    raise ModelUnavailable(f"{error_type} after {attempt} attempts") from exc
+                delay = policy.delay(attempt, exc)
+                if monotonic() + delay >= context.deadline:
+                    raise ModelUnavailable(f"{error_type}; no time left to retry") from exc
+                # The error message may echo the prompt; only its type is logged and emitted.
+                log.warning(
+                    "Model call for run %s failed (%s); retry in %.1fs", context.run_id, error_type, delay
+                )
+                span.set_attribute("tenet.model.retries", attempt)
+                context.emit(
+                    "model_retry",
+                    message=self.messages.model_retry,
+                    data={"attempt": attempt, "delay": round(delay, 3), "error_type": error_type},
+                )
+                context.cancel.wait(delay)
+                context.check()
+                attempt += 1
 
 
 AgentGraph = CompiledStateGraph[MessagesState, None, MessagesState, MessagesState]

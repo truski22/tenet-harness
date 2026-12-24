@@ -31,6 +31,7 @@ from .governance import Governance
 from .history import thread_messages, visible_history
 from .loops import LoopPolicy
 from .memory import MemoryWorker
+from .retry import NO_RETRY, RetryPolicy
 
 log = logging.getLogger(__name__)
 
@@ -90,6 +91,7 @@ class Runtime:
         redact: Redactor = default_redact,
         approval_ttl: float = 86400.0,
         tracer: Tracer | None = None,
+        retry: RetryPolicy | None = RetryPolicy(),
     ):
         if max_concurrent_runs < 1:
             raise ValueError("max_concurrent_runs must be at least 1.")
@@ -127,6 +129,7 @@ class Runtime:
             Governance(self.policy, self.approvals, store, redact, loop_policy),
             budget.max_tokens_per_run,
             tracer or NOOP_TRACER,
+            retry or NO_RETRY,
         )
         self._memory = MemoryWorker(store, registry, self.gate, messages, lambda: bool(self._runs))
         self._memory.start()

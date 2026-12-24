@@ -107,6 +107,7 @@ extend-immutable-calls = [
   "tenet_harness.messages.Messages",
   "tenet_harness.runtime.budget.Budget",
   "tenet_harness.runtime.loops.LoopPolicy",
+  "tenet_harness.runtime.retry.RetryPolicy",
 ]
 
 [tool.ruff.lint.isort]

@@ -12,7 +12,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import MessagesState
 
 from ..agents import AgentDefinition, Registry
-from ..errors import BudgetExceeded, Cancelled, LoopDetected, Suspended
+from ..errors import BudgetExceeded, Cancelled, LoopDetected, ModelUnavailable, Suspended
 from ..messages import Messages
 from ..providers import Provider
 from ..runs import RunContext, RunRequest
@@ -25,6 +25,7 @@ from .gate import ModelGate
 from .governance import Governance
 from .graph import AgentGraph, ModelNode, build_graph
 from .history import last_assistant_reply, thread_messages
+from .retry import NO_RETRY, RetryPolicy
 from .tool_executor import OUTCOME_UNKNOWN, ToolExecutor
 
 log = logging.getLogger(__name__)
@@ -48,7 +49,9 @@ class RunExecutor:
         governance: Governance,
         token_limit: int | None = None,
         tracer: Tracer = NOOP_TRACER,
+        retry: RetryPolicy = NO_RETRY,
     ):
+        self.retry = retry
         self.registry, self.provider, self.store, self.checkpointer = registry, provider, store, checkpointer
         self.gate, self.messages, self.config_for = gate, messages, config_for
         self.max_tools, self.run_timeout, self.context_window = max_tools, run_timeout, context_window
@@ -120,6 +123,13 @@ class RunExecutor:
             emit("error", message=text)
             emit("done", status="failed", data=meter.summary())
             self.store.finish(run_id, "failed", error=text)
+        except ModelUnavailable as exc:
+            log.warning("Run %s failed: %s (%s)", run_id, exc.code, exc)
+            span.set_attribute("tenet.run.stop_reason", "model_unavailable")
+            span.set_attribute("error.type", exc.code)
+            emit("error", message=self.messages.model_unavailable)
+            emit("done", status="failed", data=meter.summary())
+            self.store.finish(run_id, "failed", error=self.messages.model_unavailable)
         except Exception as exc:
             # Exception messages may contain prompt fragments; retain type and correlation ID only.
             log.error("Run %s failed (%s)", run_id, type(exc).__name__)
@@ -162,7 +172,9 @@ class RunExecutor:
 
         executor = ToolExecutor(context, binder, toolsets, self.max_tools, self.governance)
         graph = build_graph(
-            ModelNode(context, binder, agent, self.gate, policy_reply, meter), executor, self.checkpointer
+            ModelNode(context, binder, agent, self.gate, policy_reply, meter, self.retry, self.messages),
+            executor,
+            self.checkpointer,
         )
         if resume:
             self._answer_open_calls(graph, config, executor, resume, context)

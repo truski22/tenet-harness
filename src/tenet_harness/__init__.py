@@ -1,7 +1,16 @@
 """tenet-harness: model-agnostic runtime, guardrails and evaluation for LLM agents."""
 
 from .agents import AgentDefinition, Registry
-from .errors import BudgetExceeded, BusyError, Cancelled, HarnessError, LoopDetected, RunRejected, ToolError
+from .errors import (
+    BudgetExceeded,
+    BusyError,
+    Cancelled,
+    HarnessError,
+    LoopDetected,
+    ModelUnavailable,
+    RunRejected,
+    ToolError,
+)
 from .events import (
     StoredEvent,
     TypedRunEvent,
@@ -24,7 +33,7 @@ from .providers import (
 from .redaction import default_redact
 from .routing import CombinedRouter, EmbeddingRouter, KeywordRouter, Router
 from .runs import RunContext, RunEvent, RunRequest
-from .runtime import Budget, LoopPolicy, Runtime
+from .runtime import Budget, LoopPolicy, RetryPolicy, Runtime
 from .storage import Store
 from .telemetry import NoopTracer, Span, Tracer
 from .tools import Effect, Tool, ToolResult, Toolset
@@ -48,6 +57,7 @@ __all__ = [
     "LoopDetected",
     "LoopPolicy",
     "Messages",
+    "ModelUnavailable",
     "NoopTracer",
     "OllamaProvider",
     "OpenAICompatibleProvider",
@@ -56,6 +66,7 @@ __all__ = [
     "PolicyError",
     "Provider",
     "Registry",
+    "RetryPolicy",
     "Router",
     "RunContext",
     "RunEvent",

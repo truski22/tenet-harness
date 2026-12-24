@@ -38,6 +38,7 @@ class RunEvent(BaseModel):
         "suspended",
         "loop_detected",
         "budget_exceeded",
+        "model_retry",
     ]
     text: str | None = None
     message: str | None = None
