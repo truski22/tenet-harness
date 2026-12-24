@@ -13,6 +13,8 @@ class Messages:
     busy: str = "A response is already in progress."
     wait_for_run: str = "Wait for the current response to finish."
     run_failed: str = "The response could not be completed. Check the model provider and execution limits."
+    model_unavailable: str = "The model is unavailable right now. Try again in a moment."
+    model_retry: str = "The model is busy; retrying."
     cancelled: str = "Stopped. Actions already performed are kept."
     memory_queue_full: str = "Memory not saved: queue is full."
     memory_failed: str = "The memory for this message could not be saved."

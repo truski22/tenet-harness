@@ -28,9 +28,11 @@ __all__ = [
     "MemoryFailedEvent",
     "MemoryQueuedEvent",
     "MemorySavedEvent",
+    "ModelRetryEvent",
     "ReplyEvent",
     "ResetEvent",
     "ResumedEvent",
+    "RetryInfo",
     "StartEvent",
     "StoredEvent",
     "SuspendedEvent",
@@ -81,6 +83,16 @@ class ApprovalDecision(BaseModel):
 
     approval_id: str
     decided_by: str | None = None
+
+
+class RetryInfo(BaseModel):
+    """Why and when a model call is retried: the attempt that failed, the wait and the error's type name."""
+
+    model_config = ConfigDict(frozen=True)
+
+    attempt: int = Field(ge=1)
+    delay: float = Field(ge=0)
+    error_type: str
 
 
 class BaseEvent(BaseModel):
@@ -173,6 +185,14 @@ class BudgetExceededEvent(BaseEvent):
     message: str
 
 
+class ModelRetryEvent(BaseEvent):
+    """A model call failed transiently and will be retried after ``data.delay`` seconds."""
+
+    type: Literal["model_retry"] = "model_retry"
+    message: str
+    data: RetryInfo
+
+
 class ApprovalRequiredEvent(BaseEvent):
     type: Literal["approval_required"] = "approval_required"
     name: str
@@ -212,6 +232,7 @@ EVENT_MODELS: tuple[type[BaseEvent], ...] = (
     ErrorEvent,
     LoopDetectedEvent,
     BudgetExceededEvent,
+    ModelRetryEvent,
     ApprovalRequiredEvent,
     ApprovalResolvedEvent,
     DoneEvent,
@@ -234,6 +255,7 @@ TypedRunEvent = Annotated[
     | ErrorEvent
     | LoopDetectedEvent
     | BudgetExceededEvent
+    | ModelRetryEvent
     | ApprovalRequiredEvent
     | ApprovalResolvedEvent
     | DoneEvent,

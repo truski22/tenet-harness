@@ -12,10 +12,14 @@ from .storage.sqlite import timestamp
 
 
 class FakeModel:
-    """Scripted chat model: returns ``responses`` in order, then keeps repeating the last one."""
+    """Scripted chat model: returns ``responses`` in order, then keeps repeating the last one.
 
-    def __init__(self, responses: list[AIMessage] | None = None) -> None:
-        self.responses = responses or [AIMessage(content="Local reply.")]
+    An exception in the script is raised instead of returned, to test how agents cope with provider failures
+    (``[RateLimited(), AIMessage(...)]`` fails once, then answers).
+    """
+
+    def __init__(self, responses: Sequence[AIMessage | Exception] | None = None) -> None:
+        self.responses: list[AIMessage | Exception] = list(responses or [AIMessage(content="Local reply.")])
         self.calls: list[list[BaseMessage]] = []
         self.tools: Sequence[Any] = ()
 
@@ -25,12 +29,17 @@ class FakeModel:
 
     def invoke(self, messages: list[BaseMessage]) -> AIMessage:
         self.calls.append(messages)
-        return self.responses.pop(0) if len(self.responses) > 1 else self.responses[0]
+        response = self.responses.pop(0) if len(self.responses) > 1 else self.responses[0]
+        if isinstance(response, Exception):
+            raise response
+        return response
 
 
 class FakeProvider:
     def __init__(
-        self, responses: list[AIMessage] | None = None, capabilities: Capabilities | None = None
+        self,
+        responses: Sequence[AIMessage | Exception] | None = None,
+        capabilities: Capabilities | None = None,
     ) -> None:
         self.model_instance = FakeModel(responses)
         self.model = "fake"

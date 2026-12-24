@@ -25,6 +25,12 @@ class BudgetExceeded(HarnessError):
     code = "BUDGET_EXCEEDED"
 
 
+class ModelUnavailable(HarnessError):
+    """The model kept failing transiently (rate limits, overload, timeouts) until retries or time ran out."""
+
+    code = "MODEL_UNAVAILABLE"
+
+
 class RunRejected(HarnessError, ValueError):
     """The request was refused before a run started. ``code`` is stable; the text comes from Messages."""
 
