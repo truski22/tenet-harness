@@ -48,6 +48,13 @@ One item per day, each delivered as a pull request merged into `main` with a gre
         finished tasks (carried over as round 0, not counted against limits)
   - [x] D12 — Plan review: optionally pause after the first plan so a person approves, edits or rejects tasks
         before any work starts (through the approvals API)
+  - [ ] D13 — Answer check: before replying, a rule-based critic compares the draft with the task results
+        (uncited claims, numbers not in any result, open questions) and may run one more planning round
+        to fill the gaps
+  - [ ] D14 — Deep research: a worker can hand a sub-question to a nested graph (bounded depth and budget),
+        shown as a sub-graph in events, CLI, API and the live page
+  - [ ] D15 — Task cache: identical questions answered by a finished task in the last N hours are reused
+        across runs (opt-in, per agent), with the reuse visible in events and evaluation
 - [ ] Day 18 — Dockerfile and docker-compose example (server + Postgres), image build in CI
 - [ ] Day 19 — Helm chart, linted in CI
 - [ ] Day 20 — Architecture doc, CHANGELOG, README roadmap update, release 0.2.0
