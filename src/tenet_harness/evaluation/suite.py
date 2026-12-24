@@ -14,7 +14,8 @@ from dataclasses import asdict, dataclass, field
 from time import monotonic
 from typing import Any
 
-from ..events import DoneEvent, ReplyEvent, StoredEvent, ToolResultEvent
+from ..dynamic.replay import graph_from_events
+from ..events import DoneEvent, GraphTaskEvent, ReplyEvent, StoredEvent, ToolResultEvent
 from .report import summarize
 from .scoring import Observation, score
 
@@ -101,7 +102,11 @@ def observation_from_events(
     Status and reply come from the last run; tool results from all of them, in order. The evidence is the
     concatenated tool result data, so numbers the reply repeats from tools count as grounded. Tool call
     arguments (``calls``) and application ``state`` are only known to the application and are passed in.
+
+    For a research run, ``graph`` is the task graph of the last run that built one, and the results of its
+    tasks count as evidence too.
     """
+    events = list(events)
     status, reply = "incomplete", ""
     tools: list[dict[str, Any]] = []
     evidence: list[str] = []
@@ -113,6 +118,10 @@ def observation_from_events(
             reply = event.text
         elif isinstance(event, DoneEvent):
             status = event.status
+        elif isinstance(event, GraphTaskEvent) and event.text:
+            evidence.append(event.text)
+    research_runs = [event.run_id for event in events if event.type == "graph_plan"]
+    graph = graph_from_events([e for e in events if e.run_id == research_runs[-1]]) if research_runs else None
     return Observation(
         status=status,
         reply=reply,
@@ -121,4 +130,5 @@ def observation_from_events(
         evidence="\n".join(evidence),
         state=state or {},
         seconds=seconds,
+        graph=graph.to_dict() if graph else None,
     )

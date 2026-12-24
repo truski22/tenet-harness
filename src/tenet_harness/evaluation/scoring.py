@@ -13,6 +13,7 @@ from fnmatch import fnmatchcase
 from typing import Any
 
 from ..agents import META_TOOL
+from .research import research_metrics, research_problems
 
 
 @dataclass
@@ -26,6 +27,7 @@ class Observation:
     evidence: str = ""  # text the reply may legitimately draw numbers from
     state: dict[str, Any] = field(default_factory=dict)  # application state after the run
     seconds: float = 0.0
+    graph: dict[str, Any] | None = None  # the task graph of a research run (TaskGraph.to_dict())
 
 
 def _matches(patterns: Iterable[str], name: str) -> bool:
@@ -142,6 +144,14 @@ def score(expect: dict[str, Any], obs: Observation) -> dict[str, Any]:
         ungrounded = sorted({n for n in re.findall(r"\d{2,}", reply) if n not in obs.evidence})
         check("grounded", not ungrounded, f"numbers not found in any tool result or context: {ungrounded}")
 
+    research: dict[str, Any] | None = None
+    if "research" in expect:
+        rules = dict(expect["research"] or {})
+        problems = research_problems(rules, obs.graph, reply)
+        check("research", not problems, "; ".join(problems))
+    if obs.graph is not None:
+        research = research_metrics(obs.graph, reply, (expect.get("research") or {}).get("covers"))
+
     return {
         "passed": all(checks.values()),
         "checks": checks,
@@ -152,4 +162,5 @@ def score(expect: dict[str, Any], obs: Observation) -> dict[str, Any]:
         "calls": obs.calls[:10],
         "seconds": round(obs.seconds, 2),
         "reply": reply[:2000],
+        "research": research,
     }
