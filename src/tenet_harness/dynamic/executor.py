@@ -27,7 +27,7 @@ from langgraph.types import Send
 from pydantic import ValidationError
 
 from ..errors import Cancelled, HarnessError, PlanningFailed, Suspended
-from ..events import StoredEvent
+from ..events import ApprovalResolvedEvent, StoredEvent
 from ..providers import Provider
 from ..runs import RunContext
 from ..telemetry import Span
@@ -91,6 +91,7 @@ class WorkItem(TypedDict):
     task: str
 
 
+REVIEW = "review_plan"  # the name of plan reviews in the approvals API and events
 CITATION = re.compile(r"\[([a-z0-9][a-z0-9_-]{0,39})\]")
 MAX_SOURCES = 20  # per task
 
@@ -176,12 +177,15 @@ class ResearchRun:
         bind_tools: ToolBinder,
         previous: str = "",
         usage: Callable[[], tuple[int, int | None]] = lambda: (0, None),
+        review: Callable[[RunContext, dict[str, Any]], dict[str, Any]] | None = None,
     ):
         self.agent, self.provider, self.context = agent, provider, context
         self.invoke, self.add_usage = invoke, add_usage
         self.check_budget, self.bind_tools = check_budget, bind_tools
         self.previous = previous
         self.usage = usage
+        self.review = review
+        self.reviewed = not agent.review_plan
         self.started = monotonic()
         self.wrapped_up = False
         self.limits = agent.limits
@@ -217,6 +221,10 @@ class ResearchRun:
         if replayed.rounds:
             self.last_rejections = [Rejection(r["id"], r["reason"]) for r in replayed.rounds[-1]["rejected"]]
         self.interrupted = [node for node in self.graph.tasks.values() if node.status == "running"]
+        self.reviewed = self.reviewed or any(
+            isinstance(event, ApprovalResolvedEvent) and event.name == REVIEW and event.status == "approved"
+            for event in events
+        )
 
     def carry(self, previous: TaskGraph, run_id: str) -> None:
         """Start from the finished tasks of the previous research run in the conversation.
@@ -323,7 +331,37 @@ class ResearchRun:
             self._wrap_up(reason)
         if not self.graph.ready() and not self.planning_done and self.rounds < self.limits.max_rounds:
             self._plan_round()
+        while not self.reviewed and self._unreviewed():
+            if self._review_plan() or self.planning_done or self.rounds >= self.limits.max_rounds:
+                break
+            self._plan_round()
         return {"applied": len(finished)}
+
+    # --- plan review ---------------------------------------------------------------------------
+
+    def _unreviewed(self) -> list[TaskNode]:
+        return [n for n in self.graph.tasks.values() if n.round > 0 and n.status == "pending"]
+
+    def _review_plan(self) -> bool:
+        """Ask a person to approve the pending tasks. True if approved; otherwise they are dropped."""
+        if self.review is None:
+            raise RuntimeError("review_plan needs the runtime's approvals.")
+        tasks = [self._task_event(node) for node in self._unreviewed()]
+        record = self.review(self.context, {"round": self.rounds, "tasks": tasks})
+        return self.settle_review(str(record["status"]), str(record.get("note") or ""))
+
+    def settle_review(self, status: str, note: str) -> bool:
+        """Apply a review decision (also after a restart, when it was decided while the run was suspended)."""
+        if status == "approved":
+            self.reviewed = True
+            return True
+        reason = f"Rejected in review: {note}" if note else f"Rejected in review ({status})."
+        for node in self._unreviewed():
+            self.graph.finish(node.id, error=reason)
+            self.context.emit("graph_task", name=node.id, status="failed", message=reason)
+        self.last_rejections = [Rejection("plan", reason)]
+        self.planning_done = False
+        return False
 
     def route(self, state: ResearchState) -> list[Send] | str:
         ready = self.graph.ready()[: self.limits.max_parallel]
@@ -600,4 +638,4 @@ class ResearchRun:
             raise TaskStepsExhausted(f"Task {node.id} used its {self.limits.worker_max_steps} steps.")
 
 
-__all__ = ["PLANNER", "SYNTHESIS", "ResearchRun", "WorkItem", "parse_plan"]
+__all__ = ["PLANNER", "REVIEW", "SYNTHESIS", "ResearchRun", "WorkItem", "parse_plan"]
