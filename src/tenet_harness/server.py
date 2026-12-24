@@ -41,9 +41,12 @@ from .errors import BusyError, RunRejected
 from .events import StoredEvent, UnknownEvent, event_payload
 from .runs import RunRequest
 from .runtime import Runtime
+from .ui import CONTENT_SECURITY_POLICY, GRAPH_PAGE, GRAPH_SCRIPT
 
 APPROVAL_STATUSES = frozenset({"pending", "approved", "rejected", "expired", "cancelled"})
-PUBLIC_PATHS = frozenset({"/healthz"})
+PUBLIC_PATHS = frozenset(
+    {"/healthz", "/ui/graph", "/ui/graph.js"}
+)  # the UI holds no data; it asks for the token
 _STATUS_FOR_CODE = {
     "APPROVAL_NOT_FOUND": 404,
     "APPROVAL_NOT_PENDING": 409,
@@ -147,6 +150,15 @@ def create_app(
         if record is None:
             raise HttpError(404, "RUN_NOT_FOUND", "No such run.")
         return record
+
+    def graph_page(request: Request) -> Response:
+        headers = {"Content-Security-Policy": CONTENT_SECURITY_POLICY, "Cache-Control": "no-store"}
+        return Response(GRAPH_PAGE, media_type="text/html; charset=utf-8", headers=headers)
+
+    def graph_script(request: Request) -> Response:
+        return Response(
+            GRAPH_SCRIPT, media_type="text/javascript; charset=utf-8", headers={"Cache-Control": "no-store"}
+        )
 
     def healthz(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok", "active_runs": len(runtime.active_run_ids)})
@@ -272,6 +284,8 @@ def create_app(
     return Starlette(
         routes=[
             Route("/healthz", healthz, methods=["GET"]),
+            Route("/ui/graph", graph_page, methods=["GET"]),
+            Route("/ui/graph.js", graph_script, methods=["GET"]),
             Route("/v1/runs", submit_run, methods=["POST"]),
             Route("/v1/runs/{run_id}", get_run, methods=["GET"]),
             Route("/v1/runs/{run_id}/events", stream_events, methods=["GET"]),
