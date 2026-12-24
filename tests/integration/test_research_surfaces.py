@@ -251,3 +251,26 @@ def test_observations_take_the_graph_of_the_last_research_run(tmp_path):
     assert {e.run_id for e in events} == {"r1", "r2"}
     assert "official statistics: +3%" in obs.evidence  # task results are evidence
     assert observation_from_events([], seconds=0).graph is None
+
+
+def test_the_graph_page_is_public_static_and_locked_down(tmp_path):
+    runtime = load_app(RESEARCH).runtime(Store(tmp_path / "r.sqlite"))
+    client = TestClient(create_app(runtime, token=TOKEN))
+    try:
+        page = client.get("/ui/graph")  # no token: the page holds no data and asks for the token itself
+        assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+        policy = page.headers["content-security-policy"]
+        assert (
+            "script-src 'self'" in policy and "default-src 'none'" in policy and "unsafe-eval" not in policy
+        )
+        assert '<script src="/ui/graph.js"></script>' in page.text and "<script>" not in page.text
+        script = client.get("/ui/graph.js")
+        assert script.status_code == 200 and script.headers["content-type"].startswith("text/javascript")
+        for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "document.write"):
+            assert unsafe not in script.text  # task text comes from models: only textContent is used
+        assert 'Authorization: "Bearer " + token' in script.text and "?token=" not in script.text
+        assert client.get("/v1/runs/r1/graph").status_code == 401  # the data still needs the token
+        assert client.get("/ui/other").status_code == 401
+    finally:
+        client.close()
+        runtime.close()
