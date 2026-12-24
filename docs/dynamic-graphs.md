@@ -112,8 +112,9 @@ runtime already persists:
 
 `graph_from_events` folds these into a `TaskGraph`. The same function serves three purposes:
 
-1. **Surfaces.** `runtime.graph(run_id)`, `tenet graph` and `GET /v1/runs/{id}/graph` show a live or finished run
-   from any process.
+1. **Surfaces.** `runtime.graph(run_id)`, `tenet graph`, `GET /v1/runs/{id}/graph` and the `/ui/graph` page
+   show a live or finished run from any process. The page re-reads the graph whenever a `graph_*` event
+   arrives on the run's SSE stream.
 2. **Recovery.** `ResearchRun.restore(events)` rebuilds the graph, the rounds and the last refusals, then
    continues planning. Finished tasks are never redone.
 3. **Evaluation.** `observation_from_events` attaches the graph to the `Observation` that suites score.
