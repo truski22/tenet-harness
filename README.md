@@ -172,6 +172,17 @@ plan ──► work (task a) ──┐          a ─┐
     may already have happened, and the planner decides what to do.
   - A worker suspended on an approval continues the same way once the approval is decided, even in a new process.
 
+**Answer check.**
+
+- With `ResearchAgent(check_answer=True)`, a rule-based critic (`dynamic/check.py`, no model) reads the first
+  draft against the task results. It looks for:
+  - no citations, or citations of tasks that did not finish;
+  - figures that appear in no task result or in the request;
+  - failed tasks, whose questions are still open.
+- On gaps, if rounds remain, the planner gets them as feedback for one more round and the answer is written
+  again. Streaming clients get a `reset`.
+- The verdict is a `graph_check` event: `◇ answer check: 1 gap(s), another round`.
+
 **Plan review.** With `ResearchAgent(review_plan=True)` nothing is worked on until a person approves the plan:
 
 - The first plan becomes an approval request named `review_plan`, with effect `review` and the planned tasks as

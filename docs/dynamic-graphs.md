@@ -129,6 +129,20 @@ Using events rather than a second checkpointer keeps one source of truth, and th
 to every surface. The cost is that a worker's in-progress conversation is lost on a crash. That is acceptable
 because tasks are small by design: `worker_max_steps` defaults to 6.
 
+## Answer check
+
+The synthesis may claim more than the tasks found. `check_answer` adds a deterministic critic after the first
+draft, the same kind of rules the evaluation uses, applied at run time:
+
+- uncited claims;
+- citations of unfinished tasks;
+- figures absent from every result and from the request;
+- questions left open by failed tasks.
+
+Gaps are fed to the planner as feedback, and the synthesize node routes back to plan for one more round. It
+does this once, and only while rounds and budget remain, so a run cannot loop. The check is recorded as a
+`graph_check` event, so a restored run does not check twice and clients can show what was found.
+
 ## Plan review
 
 A plan is the cheapest point at which a person can steer research: before any tokens or tool calls are spent on
