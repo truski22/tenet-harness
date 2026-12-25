@@ -41,6 +41,7 @@ class RunEvent(BaseModel):
         "model_retry",
         "graph_plan",
         "graph_task",
+        "graph_check",
     ]
     text: str | None = None
     message: str | None = None

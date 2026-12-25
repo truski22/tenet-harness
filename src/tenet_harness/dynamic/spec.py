@@ -94,7 +94,8 @@ class ResearchAgent(AgentDefinition):
     every step. With ``list_sources`` the answer ends with the sources (``ToolResult.sources``) of the tasks
     it cites, listed by the harness rather than written by the model. With ``review_plan`` no work starts
     until a person approves the plan through the approvals API; a rejection (and its note) sends the planner
-    back.
+    back. With ``check_answer`` a rule-based critic reads the first draft against the task results; gaps
+    (uncited claims, figures in no result, open questions) buy one more planning round before the answer.
     """
 
     workers: tuple[Worker, ...] = ()
@@ -103,6 +104,7 @@ class ResearchAgent(AgentDefinition):
     synthesis_instructions: str = ""
     list_sources: bool = False
     review_plan: bool = False
+    check_answer: bool = False
     planner_provider: Provider | None = field(default=None, compare=False, repr=False)
     synthesis_provider: Provider | None = field(default=None, compare=False, repr=False)
 
