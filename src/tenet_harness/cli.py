@@ -49,6 +49,7 @@ from .events import (
     BudgetExceededEvent,
     DoneEvent,
     ErrorEvent,
+    GraphCheckEvent,
     GraphPlanEvent,
     GraphTaskEvent,
     LoopDetectedEvent,
@@ -143,6 +144,11 @@ def describe(event: StoredEvent) -> str | None:
             if plan.done:
                 line += " · planning done"
             return line + (f"\n  {note}" if note else "")
+        case GraphCheckEvent(data=check):
+            if not check.gaps:
+                return "◇ answer check: no gaps"
+            action = "another round" if check.replan else "answering as is"
+            return f"◇ answer check: {len(check.gaps)} gap(s), {action}\n  " + "\n  ".join(check.gaps)
         case GraphTaskEvent(name=name, status="running"):
             return f"  ▶ {name}"
         case GraphTaskEvent(name=name, status="done"):

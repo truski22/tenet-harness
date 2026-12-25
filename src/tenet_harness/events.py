@@ -24,6 +24,8 @@ __all__ = [
     "DoneEvent",
     "ErrorEvent",
     "FinalStatus",
+    "GraphCheck",
+    "GraphCheckEvent",
     "GraphPlan",
     "GraphPlanEvent",
     "GraphRejection",
@@ -247,6 +249,21 @@ class GraphPlanEvent(BaseEvent):
     data: GraphPlan
 
 
+class GraphCheck(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    gaps: list[str] = Field(default_factory=list)
+    replan: bool = False
+
+
+class GraphCheckEvent(BaseEvent):
+    """The answer check of a research run: the gaps found in the draft and whether another round follows."""
+
+    type: Literal["graph_check"] = "graph_check"
+    message: str | None = None
+    data: GraphCheck
+
+
 class GraphTaskEvent(BaseEvent):
     """A research task started (``running``) or finished: ``done`` (result in ``text``) or ``failed``."""
 
@@ -301,6 +318,7 @@ EVENT_MODELS: tuple[type[BaseEvent], ...] = (
     ModelRetryEvent,
     GraphPlanEvent,
     GraphTaskEvent,
+    GraphCheckEvent,
     ApprovalRequiredEvent,
     ApprovalResolvedEvent,
     DoneEvent,
@@ -326,6 +344,7 @@ TypedRunEvent = Annotated[
     | ModelRetryEvent
     | GraphPlanEvent
     | GraphTaskEvent
+    | GraphCheckEvent
     | ApprovalRequiredEvent
     | ApprovalResolvedEvent
     | DoneEvent,

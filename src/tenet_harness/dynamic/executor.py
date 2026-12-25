@@ -32,6 +32,7 @@ from ..providers import Provider
 from ..runs import RunContext
 from ..telemetry import Span
 from ..tools import Effect, Toolset
+from .check import answer_gaps
 from .plan import PlanStep, Rejection, TaskGraph, TaskNode, TaskSpec
 from .replay import graph_from_events
 from .spec import ResearchAgent
@@ -186,6 +187,8 @@ class ResearchRun:
         self.usage = usage
         self.review = review
         self.reviewed = not agent.review_plan
+        self.checked = not agent.check_answer
+        self.recheck = False
         self.started = monotonic()
         self.wrapped_up = False
         self.limits = agent.limits
@@ -221,6 +224,7 @@ class ResearchRun:
         if replayed.rounds:
             self.last_rejections = [Rejection(r["id"], r["reason"]) for r in replayed.rounds[-1]["rejected"]]
         self.interrupted = [node for node in self.graph.tasks.values() if node.status == "running"]
+        self.checked = self.checked or any(event.type == "graph_check" for event in events)
         self.reviewed = self.reviewed or any(
             isinstance(event, ApprovalResolvedEvent) and event.name == REVIEW and event.status == "approved"
             for event in events
@@ -285,7 +289,7 @@ class ResearchRun:
         graph.add_edge(START, "plan")
         graph.add_conditional_edges("plan", self.route, ["work", "synthesize"])
         graph.add_edge("work", "plan")
-        graph.add_edge("synthesize", END)
+        graph.add_conditional_edges("synthesize", self.after_synthesis, ["plan", END])
         return graph.compile()
 
     def execute(self, text: str) -> str:
@@ -321,6 +325,7 @@ class ResearchRun:
 
     def plan_node(self, state: ResearchState) -> dict[str, Any]:
         """Apply the finished wave; plan another round when nothing is ready and rounds remain."""
+        self.recheck = False
         finished = state.get("finished", [])
         for outcome in finished[state.get("applied", 0) :]:
             node = self.graph.finish(outcome["id"], outcome.get("result", ""), outcome.get("error", ""))
@@ -415,7 +420,23 @@ class ResearchRun:
             content = self.agent.finalize(context, content)
         self.appendix = self._sources_section(content) if self.agent.list_sources else ""
         self.answer = content + self.appendix
+        if not self.checked:
+            self._check(content)
         return {}
+
+    def after_synthesis(self, state: ResearchState) -> str:
+        return "plan" if self.recheck else END
+
+    def _check(self, draft: str) -> None:
+        """Run the answer check once; on gaps, plan one more round with them as feedback."""
+        self.checked = True
+        gaps = answer_gaps(draft, self.graph, self.text)
+        self.recheck = bool(gaps) and not self.wrapped_up and self.rounds < self.limits.max_rounds
+        if self.recheck:
+            self.planning_done = False
+            self.last_rejections = [Rejection("answer-check", gap) for gap in gaps]
+        note = "Another round to fill the gaps." if self.recheck else None
+        self.context.emit("graph_check", message=note, data={"gaps": gaps, "replan": self.recheck})
 
     def _sources_section(self, answer: str) -> str:
         """The sources of the finished tasks the answer cites, in citation order, each listed once."""
@@ -497,9 +518,14 @@ class ResearchRun:
         if self.previous:
             request += f"\n\nPrevious answer in this conversation:\n{self.previous}"
         feedback = ""
-        if self.last_rejections:
-            lines = "\n".join(f"- {r.task_id}: {r.reason}" for r in self.last_rejections)
+        gaps = [r.reason for r in self.last_rejections if r.task_id == "answer-check"]
+        refused = [r for r in self.last_rejections if r.task_id != "answer-check"]
+        if refused:
+            lines = "\n".join(f"- {r.task_id}: {r.reason}" for r in refused)
             feedback = f"\n\nRefused last round:\n{lines}"
+        if gaps:
+            lines = "\n".join(f"- {gap}" for gap in gaps)
+            feedback += f"\n\nA draft answer had these gaps; add tasks that fill them, or finish:\n{lines}"
         budget = f"\n\nBudget: {self._budget()}."
         prompt: list[BaseMessage] = [
             SystemMessage(content=_join(self.domain, rules, self.agent.planner_instructions), id=PLANNER),
