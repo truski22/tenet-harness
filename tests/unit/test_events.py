@@ -51,6 +51,10 @@ def test_each_model_round_trips_through_json(kind):
             }
         },
         "graph_task": {"name": "a", "status": "done", "text": "found it"},
+        "graph_check": {
+            "message": "Another round.",
+            "data": {"gaps": ["The answer cites no task."], "replan": True},
+        },
         "model_retry": {
             "message": "retrying",
             "data": {"attempt": 1, "delay": 0.5, "error_type": "Overloaded"},
