@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research graph · Tenet Harness</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f46e5'/%3E%3Ccircle cx='9' cy='16' r='3' fill='white'/%3E%3Ccircle cx='23' cy='10' r='3' fill='white'/%3E%3Ccircle cx='23' cy='22' r='3' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"><span></span><span></span><span></span></div>
+
+<nav class="nav">
+  <a class="brand" href="/ui">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f46e5"/><stop offset=".6" stop-color="#7c3aed"/><stop offset="1" stop-color="#0d9488"/>
+    </linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/>
+      <path d="M9 16h5m4-6h5m-5 12h5M14 16l4-6m-4 6 4 6" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none"/>
+      <circle cx="9" cy="16" r="2.4" fill="#fff"/><circle cx="23" cy="10" r="2.4" fill="#fff"/><circle cx="23" cy="22" r="2.4" fill="#fff"/>
+    </svg>
+    Tenet Harness
+  </a>
+  <div class="nav-links">
+    <a href="/ui#how">How it works</a>
+    <a href="/ui#console">Console</a>
+    <a class="active" href="#">Research graph</a>
+  </div>
+  <div class="nav-end">
+    <span class="pill" id="health"><span class="dot"></span><span>checking server…</span></span>
+    <a class="btn small primary" href="/ui#console">New research</a>
+  </div>
+</nav>
+
+<main class="wrap">
+  <div class="card connect picker" id="connect" hidden>
+    <span class="lock"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+    <h3>Connect to see this run</h3>
+    <p>Paste the API token of this server. It stays in this browser tab only.</p>
+    <form id="connect-form">
+      <input id="token" type="password" placeholder="API token" autocomplete="off" required>
+      <button class="btn primary">Open</button>
+    </form>
+    <p class="form-error" id="connect-error" hidden></p>
+  </div>
+
+  <div class="card panel picker" id="picker" hidden>
+    <div class="panel-head"><h3>Pick a run to open</h3><a class="btn small" href="/ui#console">New research</a></div>
+    <ul class="runs" id="runs"></ul>
+  </div>
+
+  <div id="view" hidden>
+    <header class="card run-head">
+      <div class="crumbs" id="crumbs"></div>
+      <div class="run-title"><h1 id="question">Loading…</h1><span id="status"></span></div>
+      <div class="progress" id="progress"><div></div></div>
+      <div class="stats">
+        <div class="stat"><b id="s-tasks">0</b><span>Tasks</span></div>
+        <div class="stat"><b id="s-done">0</b><span>Done</span></div>
+        <div class="stat"><b id="s-failed">0</b><span>Failed</span></div>
+        <div class="stat"><b id="s-rounds">0</b><span>Rounds</span></div>
+        <div class="stat"><b id="s-tokens">0</b><span>Tokens</span></div>
+      </div>
+      <div class="review" id="review" hidden>
+        <p><b>The plan is waiting for your review.</b> Nothing runs until it is approved.</p>
+        <input id="review-note" placeholder="Note for the planner (optional)">
+        <button class="btn small primary" id="approve" type="button">Approve</button>
+        <button class="btn small danger" id="reject" type="button">Reject</button>
+      </div>
+    </header>
+
+    <div class="board">
+      <div class="card canvas-card">
+        <div class="panel-head">
+          <h3>Task graph</h3>
+          <div class="legend"><span><i></i>pending</span><span><i class="running"></i>running</span>
+            <span><i class="done"></i>done</span><span><i class="failed"></i>failed</span></div>
+        </div>
+        <div class="canvas" id="canvas">
+          <svg class="edges" id="edges"></svg>
+          <div class="columns" id="columns"></div>
+          <p class="empty" id="no-tasks">The planner is thinking about the first tasks…</p>
+        </div>
+      </div>
+      <aside class="side">
+        <div class="card panel"><h3>Planning rounds</h3><ol class="timeline" id="rounds"></ol></div>
+        <div class="card panel"><h3>Live activity</h3><ul class="feed" id="feed"></ul></div>
+      </aside>
+    </div>
+
+    <section class="card answer" id="answer-card">
+      <div class="panel-head"><h3 id="answer-title">Answer</h3><span id="check"></span></div>
+      <div class="text placeholder" id="answer">The answer appears here once the tasks are done.</div>
+    </section>
+  </div>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <header><h3 id="d-title">Task</h3><button class="btn small" id="d-close" type="button">Close</button></header>
+  <dl class="body" id="d-body"></dl>
+</aside>
+<div class="toast" id="toast"></div>
+<script src="/ui/common.js"></script>
+<script src="/ui/graph.js"></script>
+</body>
+</html>

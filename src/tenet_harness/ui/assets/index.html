@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tenet Harness: research agents that plan their own graph</title>
+<meta name="description" content="Run research agents that plan a task graph, work it in parallel and answer with sources, with policies, budgets and approvals.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%234f46e5'/%3E%3Ccircle cx='9' cy='16' r='3' fill='white'/%3E%3Ccircle cx='23' cy='10' r='3' fill='white'/%3E%3Ccircle cx='23' cy='22' r='3' fill='white'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+<div class="backdrop" aria-hidden="true"><span></span><span></span><span></span></div>
+
+<nav class="nav">
+  <a class="brand" href="/ui">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f46e5"/><stop offset=".6" stop-color="#7c3aed"/><stop offset="1" stop-color="#0d9488"/>
+    </linearGradient></defs><rect width="32" height="32" rx="9" fill="url(#lg)"/>
+      <path d="M9 16h5m4-6h5m-5 12h5M14 16l4-6m-4 6 4 6" stroke="#fff" stroke-width="2" stroke-linecap="round" fill="none"/>
+      <circle cx="9" cy="16" r="2.4" fill="#fff"/><circle cx="23" cy="10" r="2.4" fill="#fff"/><circle cx="23" cy="22" r="2.4" fill="#fff"/>
+    </svg>
+    Tenet Harness
+  </a>
+  <div class="nav-links">
+    <a href="#how">How it works</a>
+    <a href="#features">Features</a>
+    <a href="#console">Console</a>
+  </div>
+  <div class="nav-end">
+    <span class="pill" id="health"><span class="dot"></span><span>checking server…</span></span>
+    <a class="btn small primary" href="#console">Open console</a>
+  </div>
+</nav>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <span class="tag"><b>New</b> Dynamic research graphs</span>
+      <h1>Ask a question. <em>Watch an agent plan the research</em> and answer with sources.</h1>
+      <p class="lead">Tenet Harness runs AI agents you can trust in production. A research agent splits your question
+        into a graph of tasks it designs on the fly. It runs them in parallel with real tools, checks its own draft
+        and replies with citations. Every step is recorded, bounded and can be resumed.</p>
+      <div class="actions">
+        <a class="btn primary" href="#console">Start a research →</a>
+        <a class="btn" href="#how">See how it works</a>
+      </div>
+    </div>
+    <div class="card demo">
+      <svg id="demo" viewBox="0 0 540 350" role="img" aria-label="Animated example of a research graph">
+        <path class="g-edge" data-step="2" d="M106 175 C123 175 123 175 140 175"/>
+        <path class="g-edge" data-step="3" d="M230 175 C252 175 252 60 275 60"/>
+        <path class="g-edge" data-step="3" d="M230 175 C252 175 252 175 275 175"/>
+        <path class="g-edge" data-step="3" d="M230 175 C252 175 252 290 275 290"/>
+        <path class="g-edge" data-step="4" data-from="t1" d="M379 60 C395 60 395 118 410 118"/>
+        <path class="g-edge" data-step="4" data-from="t2" d="M379 175 C395 175 395 118 410 118"/>
+        <path class="g-edge" data-step="5" d="M379 290 C395 290 395 255 410 255"/>
+        <path class="g-edge" data-step="5" d="M462 141 C462 180 462 200 462 230"/>
+
+        <g class="g-node question" data-step="1"><rect x="10" y="150" width="96" height="50" rx="12"/>
+          <text x="58" y="172" text-anchor="middle">Question</text><text class="sub" x="58" y="188" text-anchor="middle">your topic</text></g>
+        <g class="g-node planner" data-step="2"><rect x="140" y="150" width="90" height="50" rx="12"/>
+          <text x="185" y="172" text-anchor="middle">Planner</text><text class="sub" x="185" y="188" text-anchor="middle" id="round">round 1</text></g>
+        <g class="g-node task" data-step="3" id="t1"><rect x="275" y="37" width="104" height="46" rx="11"/>
+          <text x="287" y="57">prices</text><text class="sub" x="287" y="72">search worker</text><text class="tick" x="362" y="57">✓</text></g>
+        <g class="g-node task" data-step="3" id="t2"><rect x="275" y="152" width="104" height="46" rx="11"/>
+          <text x="287" y="172">demand</text><text class="sub" x="287" y="187">search worker</text><text class="tick" x="362" y="172">✓</text></g>
+        <g class="g-node task" data-step="3" id="t3"><rect x="275" y="267" width="104" height="46" rx="11"/>
+          <text x="287" y="287">policy</text><text class="sub" x="287" y="302">reader worker</text><text class="tick" x="362" y="287">✓</text></g>
+        <g class="g-node task" data-step="4" id="t4"><rect x="410" y="95" width="104" height="46" rx="11"/>
+          <text x="422" y="115">outlook</text><text class="sub" x="422" y="130">builds on 2 tasks</text><text class="tick" x="497" y="115">✓</text></g>
+        <g class="g-node answer" data-step="5" id="answer"><rect x="410" y="230" width="104" height="50" rx="12"/>
+          <text x="462" y="252" text-anchor="middle">Answer</text><text class="sub" x="462" y="268" text-anchor="middle" id="answer-sub">with sources</text></g>
+      </svg>
+      <div class="demo-caption"><span class="step-no" id="demo-no">1</span><p id="demo-text">You ask a question in plain words.</p></div>
+    </div>
+  </section>
+
+  <div class="strip">
+    <div class="card reveal"><b>Plans on the fly</b><span>The graph is designed per question, not hard-coded</span></div>
+    <div class="card reveal"><b>Always bounded</b><span>Tasks, depth, rounds, tokens and time all have limits</span></div>
+    <div class="card reveal"><b>Fully inspectable</b><span>Every plan, task and tool call is a stored event</span></div>
+    <div class="card reveal"><b>Crash-safe</b><span>Interrupted runs resume from their events</span></div>
+  </div>
+
+  <section class="block" id="how">
+    <div class="section-head reveal">
+      <span class="eyebrow">How it works</span>
+      <h2>From one question to a cited answer in four steps</h2>
+      <p>Fixed pipelines break on open-ended questions. Here the agent decides what to research next, and the harness
+        keeps it inside limits you choose.</p>
+    </div>
+    <div class="steps">
+      <article class="card step reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h10M4 12h16M4 18h7"/><circle cx="18" cy="6" r="2"/><circle cx="15" cy="18" r="2"/></svg></div>
+        <h3>Plan</h3><p>A planner model breaks the question into tasks and says which depend on which. The harness keeps the
+          graph acyclic and refuses anything over the limits.</p>
+      </article>
+      <article class="card step reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h4m0 0 4-6h6M9 12l4 6h6"/><circle cx="4" cy="12" r="1.5"/></svg></div>
+        <h3>Fan out</h3><p>Workers research ready tasks in parallel with their own tools: web search, page reading, your
+          APIs. Deep workers can open a nested graph for a broad sub-question.</p>
+      </article>
+      <article class="card step reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>Check</h3><p>After each wave the planner can add tasks. A rule-based critic looks for claims without a citation
+          and figures no task found, and it can trigger one more round.</p>
+      </article>
+      <article class="card step reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 5h14v10H9l-4 4z"/><path d="M9 9h6M9 12h4"/></svg></div>
+        <h3>Answer</h3><p>The synthesis cites the tasks it used, with their sources listed. The whole graph stays open in this
+          console, with the CLI and the API.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="block" id="features">
+    <div class="section-head reveal">
+      <span class="eyebrow">Features</span>
+      <h2>Built for agents you run for real, not demos</h2>
+      <p>Research graphs sit on top of a governed runtime: the same policies, budgets and audit trail as every other agent.</p>
+    </div>
+    <div class="features">
+      <article class="card feature reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="19" cy="18" r="2"/><path d="M7 12h4l6-6M11 12l6 6"/></svg></div>
+        <h3>Live task graph</h3><p>Watch tasks appear, run and finish as the agent works. Open any task to read its result,
+          its sources or why it failed.</p>
+      </article>
+      <article class="card feature reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 11l3 3 8-8"/><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9"/></svg></div>
+        <h3>Human plan review</h3><p>Turn on review and nothing runs until a person approves the plan. A rejection with a note
+          sends the planner back.</p>
+      </article>
+      <article class="card feature reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="3"/><rect x="8" y="8" width="8" height="8" rx="2"/></svg></div>
+        <h3>Deep research</h3><p>A worker can hand a broad sub-question to a nested graph of its own. Depth and size stay bounded,
+          and every level shares one budget.</p>
+      </article>
+      <article class="card feature reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div>
+        <h3>Budgets &amp; wrap-up</h3><p>Token, time and task limits per run. Close to the limit, the agent stops planning and
+          answers with what it has.</p>
+      </article>
+      <article class="card feature reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg></div>
+        <h3>Durable &amp; resumable</h3><p>Events are the checkpoint. After a crash or a restart, a run continues where it stopped,
+          without running side effects twice.</p>
+      </article>
+      <article class="card feature reveal">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 19V5M4 19h16M8 15l3-4 3 2 5-6"/></svg></div>
+        <h3>Evaluation</h3><p>YAML suites score coverage, citations, grounding and cost per task, so you can compare models and
+          prompts before you ship.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="block" id="console">
+    <div class="section-head reveal">
+      <span class="eyebrow">Console</span>
+      <h2>Run a research and follow it live</h2>
+      <p>Pick an agent, ask your question, and the graph opens as it is built. Your recent runs are listed alongside.</p>
+    </div>
+
+    <div class="card connect" id="connect">
+      <span class="lock"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></span>
+      <h3>Connect to this server</h3>
+      <p>Paste the API token that <code>tenet serve</code> was started with. It stays in this browser tab only.</p>
+      <form id="connect-form">
+        <input id="token" type="password" placeholder="API token" autocomplete="off" required>
+        <button class="btn primary">Connect</button>
+      </form>
+      <p class="form-error" id="connect-error" hidden></p>
+    </div>
+
+    <div class="console" id="workspace" hidden>
+      <div class="card panel">
+        <div class="panel-head"><h3>New research</h3></div>
+        <form id="new-run">
+          <div class="field">
+            <label for="agent">Agent</label>
+            <select id="agent"></select>
+            <div class="agent-info" id="agent-info" hidden></div>
+          </div>
+          <div class="field">
+            <label for="question">Question</label>
+            <textarea id="question" required maxlength="16000"
+              placeholder="e.g. How did heat pump sales change in Europe since 2022, and why?"></textarea>
+            <div class="examples" id="examples">
+              <button type="button">Compare the leading open-source vector databases</button>
+              <button type="button">What changed in EU AI regulation this year?</button>
+              <button type="button">Market size and main players of home batteries</button>
+            </div>
+          </div>
+          <div class="field"><button class="btn primary" id="submit">Start research →</button></div>
+          <p class="form-error" id="run-error" hidden></p>
+        </form>
+      </div>
+      <div class="card panel">
+        <div class="panel-head">
+          <h3>Recent runs</h3>
+          <div><button class="btn small" id="refresh" type="button">Refresh</button>
+            <button class="btn small danger" id="logout" type="button">Disconnect</button></div>
+        </div>
+        <ul class="runs" id="runs"></ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer><div class="wrap"><span>Tenet Harness: governed agents with dynamic research graphs.</span>
+  <span>API: <code>/v1/runs</code> · <code>/v1/agents</code> · <code>/v1/runs/{id}/graph</code></span></div></footer>
+<div class="toast" id="toast"></div>
+<script src="/ui/common.js"></script>
+<script src="/ui/home.js"></script>
+</body>
+</html>

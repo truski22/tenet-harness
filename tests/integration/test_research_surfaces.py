@@ -253,24 +253,70 @@ def test_observations_take_the_graph_of_the_last_research_run(tmp_path):
     assert observation_from_events([], seconds=0).graph is None
 
 
-def test_the_graph_page_is_public_static_and_locked_down(tmp_path):
+def test_the_console_is_public_static_and_locked_down(tmp_path):
     runtime = load_app(RESEARCH).runtime(Store(tmp_path / "r.sqlite"))
-    client = TestClient(create_app(runtime, token=TOKEN))
+    client = TestClient(create_app(runtime, token=TOKEN), follow_redirects=False)
     try:
-        page = client.get("/ui/graph")  # no token: the page holds no data and asks for the token itself
-        assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
-        policy = page.headers["content-security-policy"]
-        assert (
-            "script-src 'self'" in policy and "default-src 'none'" in policy and "unsafe-eval" not in policy
-        )
-        assert '<script src="/ui/graph.js"></script>' in page.text and "<script>" not in page.text
-        script = client.get("/ui/graph.js")
-        assert script.status_code == 200 and script.headers["content-type"].startswith("text/javascript")
-        for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "eval(", "document.write"):
-            assert unsafe not in script.text  # task text comes from models: only textContent is used
-        assert 'Authorization: "Bearer " + token' in script.text and "?token=" not in script.text
+        assert client.get("/").headers["location"] == "/ui"  # the root opens the console
+        for path, script in (("/ui", "/ui/home.js"), ("/ui/", "/ui/home.js"), ("/ui/graph", "/ui/graph.js")):
+            page = client.get(path)  # no token: the pages hold no data and ask for the token themselves
+            assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+            policy = page.headers["content-security-policy"]
+            assert (
+                "default-src 'none'" in policy
+                and "script-src 'self'" in policy
+                and "style-src 'self'" in policy
+            )
+            assert "unsafe" not in policy  # no inline scripts, no inline styles, no eval
+            assert f'<script src="{script}"></script>' in page.text and "<script>" not in page.text
+            assert ' style="' not in page.text and "<style" not in page.text
+            assert '<link rel="stylesheet" href="/ui/app.css">' in page.text
+        for path, media_type in (("/ui/app.css", "text/css"), ("/ui/common.js", "text/javascript")):
+            assert client.get(path).headers["content-type"].startswith(media_type)
+        scripts = "".join(client.get(f"/ui/{name}.js").text for name in ("common", "home", "graph"))
+        for unsafe in (
+            "innerHTML",
+            "outerHTML",
+            "insertAdjacentHTML",
+            "eval(",
+            "document.write",
+            "new Function",
+        ):
+            assert unsafe not in scripts  # run text comes from models: only textContent is used
+        assert 'Authorization: "Bearer " + token' in scripts and "?token=" not in scripts
+        assert "sessionStorage" in scripts and "localStorage" not in scripts
         assert client.get("/v1/runs/r1/graph").status_code == 401  # the data still needs the token
+        assert client.get("/v1/runs").status_code == 401 and client.get("/v1/agents").status_code == 401
         assert client.get("/ui/other").status_code == 401
+    finally:
+        client.close()
+        runtime.close()
+
+
+def test_the_console_lists_agents_and_recent_runs(tmp_path):
+    runtime = load_app(RESEARCH).runtime(Store(tmp_path / "r.sqlite"))
+    client = TestClient(create_app(runtime, token=TOKEN, agent_id="research"))
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    try:
+        (agent,) = client.get("/v1/agents", headers=auth).json()["agents"]
+        assert agent["id"] == "research" and agent["kind"] == "research" and agent["default"] is True
+        assert [w["id"] for w in agent["workers"]] == ["search", "analyst"]
+        assert agent["workers"][0] == {
+            "id": "search",
+            "description": "Finds facts in the knowledge base",
+            "deep": False,
+        }
+        assert client.get("/v1/runs", headers=auth).json() == {"runs": []}
+        for n in range(3):
+            body = {"text": f"Heat pumps in Spain and Norway? ({n})", "run_id": f"r{n}"}
+            assert client.post("/v1/runs", json=body, headers=auth).status_code == 202
+            assert runtime.wait(f"r{n}", 20)
+        runs = client.get("/v1/runs?limit=2", headers=auth).json()["runs"]
+        assert len(runs) == 2 and {r["id"] for r in runs} <= {"r0", "r1", "r2"}
+        assert runs[0]["status"] == "completed" and "reply" not in runs[0]  # summaries only
+        for bad in ("0", "201", "x"):
+            response = client.get(f"/v1/runs?limit={bad}", headers=auth)
+            assert response.status_code == 400 and response.json()["error"]["code"] == "INVALID_LIMIT"
     finally:
         client.close()
         runtime.close()

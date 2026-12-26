@@ -33,19 +33,20 @@ from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware import Middleware
 from starlette.requests import Request
-from starlette.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
+from starlette.responses import JSONResponse, PlainTextResponse, RedirectResponse, Response, StreamingResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from .dynamic import ResearchAgent
 from .errors import BusyError, RunRejected
 from .events import StoredEvent, UnknownEvent, event_payload
 from .runs import RunRequest
 from .runtime import Runtime
-from .ui import CONTENT_SECURITY_POLICY, GRAPH_PAGE, GRAPH_SCRIPT
+from .ui import ASSETS, CONTENT_SECURITY_POLICY, PAGES
 
 APPROVAL_STATUSES = frozenset({"pending", "approved", "rejected", "expired", "cancelled"})
 PUBLIC_PATHS = frozenset(
-    {"/healthz", "/ui/graph", "/ui/graph.js"}
+    {"/", "/healthz", "/ui/", *PAGES, *ASSETS}
 )  # the UI holds no data; it asks for the token
 _STATUS_FOR_CODE = {
     "APPROVAL_NOT_FOUND": 404,
@@ -151,14 +152,19 @@ def create_app(
             raise HttpError(404, "RUN_NOT_FOUND", "No such run.")
         return record
 
-    def graph_page(request: Request) -> Response:
+    def page(request: Request) -> Response:
         headers = {"Content-Security-Policy": CONTENT_SECURITY_POLICY, "Cache-Control": "no-store"}
-        return Response(GRAPH_PAGE, media_type="text/html; charset=utf-8", headers=headers)
+        path = request.url.path.rstrip("/") or "/ui"
+        return Response(PAGES[path], media_type="text/html; charset=utf-8", headers=headers)
 
-    def graph_script(request: Request) -> Response:
+    def asset(request: Request) -> Response:
+        body, media_type = ASSETS[request.url.path]
         return Response(
-            GRAPH_SCRIPT, media_type="text/javascript; charset=utf-8", headers={"Cache-Control": "no-store"}
+            body, media_type=f"{media_type}; charset=utf-8", headers={"Cache-Control": "no-cache"}
         )
+
+    def home(request: Request) -> Response:
+        return RedirectResponse("/ui", status_code=307)
 
     def healthz(request: Request) -> JSONResponse:
         return JSONResponse({"status": "ok", "active_runs": len(runtime.active_run_ids)})
@@ -183,6 +189,28 @@ def create_app(
             raise HttpError(429, exc.code, str(exc)) from exc
         record["events_url"] = f"/v1/runs/{run.run_id}/events"
         return JSONResponse(record, status_code=200 if existed else 202)
+
+    def list_runs(request: Request) -> JSONResponse:
+        """The latest runs, newest first (``?limit=`` between 1 and 200, default 50)."""
+        raw = request.query_params.get("limit", "50")
+        if not raw.isdigit() or not 1 <= int(raw) <= 200:
+            raise HttpError(400, "INVALID_LIMIT", "limit must be an integer between 1 and 200.")
+        return JSONResponse({"runs": runtime.store.recent_runs(int(raw))})
+
+    def list_agents(request: Request) -> JSONResponse:
+        """The agents this server runs; research agents also list their workers."""
+        agents = []
+        for entry in runtime.registry.list():
+            agent = runtime.registry.get(entry["id"])
+            entry["kind"] = "chat"
+            if isinstance(agent, ResearchAgent):
+                entry["kind"] = "research"
+                entry["workers"] = [
+                    {"id": w.id, "description": w.description, "deep": w.deep} for w in agent.workers
+                ]
+            entry["default"] = entry["id"] == agent_id
+            agents.append(entry)
+        return JSONResponse({"agents": agents})
 
     def get_run(request: Request) -> JSONResponse:
         return JSONResponse(run_record(request.path_params["run_id"]))
@@ -287,9 +315,12 @@ def create_app(
     return Starlette(
         routes=[
             Route("/healthz", healthz, methods=["GET"]),
-            Route("/ui/graph", graph_page, methods=["GET"]),
-            Route("/ui/graph.js", graph_script, methods=["GET"]),
+            Route("/", home, methods=["GET"]),
+            *(Route(path, page, methods=["GET"]) for path in (*PAGES, "/ui/")),
+            *(Route(path, asset, methods=["GET"]) for path in ASSETS),
             Route("/v1/runs", submit_run, methods=["POST"]),
+            Route("/v1/runs", list_runs, methods=["GET"]),
+            Route("/v1/agents", list_agents, methods=["GET"]),
             Route("/v1/runs/{run_id}", get_run, methods=["GET"]),
             Route("/v1/runs/{run_id}/events", stream_events, methods=["GET"]),
             Route("/v1/runs/{run_id}/graph", get_graph, methods=["GET"]),
