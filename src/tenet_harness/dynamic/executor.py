@@ -16,6 +16,7 @@ import operator
 import re
 from collections.abc import Callable
 from dataclasses import replace
+from threading import Thread
 from time import monotonic
 from typing import Annotated, Any, TypedDict
 
@@ -24,18 +25,18 @@ from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from ..errors import Cancelled, HarnessError, PlanningFailed, Suspended
-from ..events import ApprovalResolvedEvent, StoredEvent
+from ..events import ApprovalResolvedEvent, Source, StoredEvent
 from ..providers import Provider
 from ..runs import RunContext
 from ..telemetry import Span
-from ..tools import Effect, Toolset
+from ..tools import Effect, Tool, ToolResult, Toolset
 from .check import answer_gaps
 from .plan import PlanStep, Rejection, TaskGraph, TaskNode, TaskSpec
 from .replay import graph_from_events
-from .spec import ResearchAgent
+from .spec import GraphLimits, ResearchAgent
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +96,41 @@ class WorkItem(TypedDict):
 REVIEW = "review_plan"  # the name of plan reviews in the approvals API and events
 CITATION = re.compile(r"\[([a-z0-9][a-z0-9_-]{0,39})\]")
 MAX_SOURCES = 20  # per task
+
+
+DEEPER = "deeper"
+
+
+class Deeper(BaseModel):
+    question: str = Field(min_length=3, max_length=600, description="The sub-question to research in depth.")
+
+
+def nested_limits(limits: GraphLimits) -> GraphLimits:
+    """Smaller bounds for a nested graph, so depth cannot multiply the cost of a run."""
+    return replace(
+        limits,
+        max_tasks=min(limits.max_tasks, 4),
+        max_rounds=min(limits.max_rounds, 2),
+        max_parallel=min(limits.max_parallel, 2),
+        carry_over=0,
+    )
+
+
+def isolated(work: Callable[[], str]) -> tuple[str, BaseException | None]:
+    """Run ``work`` in a fresh thread: a nested graph must not inherit the outer graph's runnable context
+    (its streaming callbacks would leak the nested synthesis into the outer stream)."""
+    outcome: dict[str, Any] = {"answer": "", "error": None}
+
+    def target() -> None:
+        try:
+            outcome["answer"] = work()
+        except BaseException as exc:  # handed back to the caller's thread
+            outcome["error"] = exc
+
+    thread = Thread(target=target, name="nested-research", daemon=True)
+    thread.start()
+    thread.join()
+    return outcome["answer"], outcome["error"]
 
 
 class TaskStepsExhausted(Exception):
@@ -179,6 +215,7 @@ class ResearchRun:
         previous: str = "",
         usage: Callable[[], tuple[int, int | None]] = lambda: (0, None),
         review: Callable[[RunContext, dict[str, Any]], dict[str, Any]] | None = None,
+        nesting: int = 0,
     ):
         self.agent, self.provider, self.context = agent, provider, context
         self.invoke, self.add_usage = invoke, add_usage
@@ -186,12 +223,13 @@ class ResearchRun:
         self.previous = previous
         self.usage = usage
         self.review = review
-        self.reviewed = not agent.review_plan
+        self.reviewed = not agent.review_plan or nesting > 0
         self.checked = not agent.check_answer
         self.recheck = False
         self.started = monotonic()
         self.wrapped_up = False
-        self.limits = agent.limits
+        self.nesting = nesting
+        self.limits = agent.limits if nesting == 0 else nested_limits(agent.limits)
         self.graph = TaskGraph(self.limits, tuple(w.id for w in agent.workers))
         self.rounds = 0
         self.planning_done = False
@@ -272,12 +310,60 @@ class ResearchRun:
 
     def _read_only(self, worker_id: str) -> bool:
         worker = self.agent.worker(worker_id)
+        # A deep worker can start a nested graph, whose workers may use any toolset of the agent.
+        reachable = {ts.id for ts in self.agent.toolsets} if worker.deep else set(worker.toolsets)
         return all(
             tool.effect == Effect.READ
             for toolset in self.agent.toolsets
-            if toolset.id in worker.toolsets
+            if toolset.id in reachable
             for tool in toolset.tools
         )
+
+    # --- nested graphs -------------------------------------------------------------------------
+
+    def _deeper_toolset(self, node: TaskNode) -> Toolset:
+        def research_deeper(context: RunContext, args: BaseModel) -> ToolResult:
+            question = Deeper.model_validate(args.model_dump()).question
+            node.subgraph = True
+            child = ResearchRun(
+                self.agent,
+                self.provider,
+                context,
+                invoke=self.invoke,
+                add_usage=self.add_usage,
+                check_budget=self.check_budget,
+                bind_tools=self.bind_tools,
+                usage=self.usage,
+                nesting=self.nesting + 1,
+            )
+            answer, error = isolated(lambda: child.execute(question))
+            if error is not None:
+                if isinstance(error, FATAL) and not isinstance(error, PlanningFailed):
+                    raise error  # cancel, deadline, budget, model down: they stop the whole run
+                return ToolResult(
+                    status="error", message=f"The nested research failed ({type(error).__name__})."
+                )
+            cited = set(CITATION.findall(answer))
+            sources = [
+                Source(ref=s["ref"], title=s.get("title", ""))
+                for n in child.graph.tasks.values()
+                if n.status == "done" and n.id in cited
+                for s in n.sources
+            ]
+            done = sum(n.status == "done" for n in child.graph.tasks.values())
+            return ToolResult(
+                status="success", data={"answer": answer, "tasks": done}, sources=sources[:MAX_SOURCES]
+            )
+
+        tool = Tool(
+            "research_deeper",
+            "Research a sub-question with its own plan of tasks and return a cited answer. Use it only "
+            "when the "
+            "task is too broad to answer with a few tool calls.",
+            Deeper,
+            research_deeper,
+        )
+        return Toolset(DEEPER, "Nested research", (tool,), always_on=True)
 
     # --- the LangGraph graph -------------------------------------------------------------------
 
@@ -308,8 +394,12 @@ class ResearchRun:
         stream = self.build().stream({"finished": [], "applied": 0}, config, stream_mode="messages")
         for chunk, meta in stream:
             self.context.check()
-            if meta.get("langgraph_node") != "synthesize" or not isinstance(chunk, AIMessageChunk):
-                continue
+            if (
+                self.nesting
+                or meta.get("langgraph_node") != "synthesize"
+                or not isinstance(chunk, AIMessageChunk)
+            ):
+                continue  # a nested graph's answer goes back to its worker, not to the client
             if chunk.id != current:
                 current = chunk.id
                 self.context.emit("reset")
@@ -418,7 +508,7 @@ class ResearchRun:
         content = reply.content
         if self.agent.finalize:
             content = self.agent.finalize(context, content)
-        self.appendix = self._sources_section(content) if self.agent.list_sources else ""
+        self.appendix = self._sources_section(content) if self.agent.list_sources and not self.nesting else ""
         self.answer = content + self.appendix
         if not self.checked:
             self._check(content)
@@ -611,12 +701,15 @@ class ResearchRun:
             sources = self.task_sources[node.id] = []
 
             def task_emit(kind: str, **data: Any) -> None:
-                if kind == "tool_result" and isinstance(data.get("data"), dict):
+                # Only this task's own tool results: a nested graph reports the sources its answer cites.
+                if kind == "tool_result" and "task" not in data and isinstance(data.get("data"), dict):
                     for source in data["data"].get("sources") or []:
                         known = {s["ref"] for s in sources}
                         if source["ref"] not in known and len(sources) < MAX_SOURCES:
                             sources.append({"ref": source["ref"], "title": source.get("title", "")})
-                emit(kind, task=node.id, **data)
+                # Events of a nested graph's tasks arrive already tagged: keep the whole path (parent/child).
+                inner = data.pop("task", None)
+                emit(kind, task=f"{node.id}/{inner}" if inner else node.id, **data)
 
             context = replace(
                 parent,
@@ -636,6 +729,8 @@ class ResearchRun:
             for dep in self.graph.dependency_results(node):
                 outcome = dep.result if dep.status == "done" else f"(this task failed: {dep.error})"
                 inputs += f"\n\nResult of task {dep.id} ({dep.spec.question}):\n{outcome}"
+            if worker.deep and self.nesting < self.limits.max_nesting:
+                toolsets[DEEPER] = self._deeper_toolset(node)
             provider = self.agent.provider_for(f"worker:{worker.id}", self.provider)
             model, run_tools, system = self.bind_tools(context, toolsets, base, provider)
             conversation: list[BaseMessage] = [

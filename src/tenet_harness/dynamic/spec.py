@@ -38,6 +38,7 @@ class GraphLimits:
     max_retries: int = 1
     wrap_up_at: float = 0.8
     carry_over: int = 8
+    max_nesting: int = 1
 
     def __post_init__(self) -> None:
         for name in (
@@ -54,6 +55,8 @@ class GraphLimits:
             raise ValueError("task_max_tokens must be at least 1.")
         if not 0 < self.wrap_up_at <= 1:
             raise ValueError("wrap_up_at must be in (0, 1].")
+        if self.max_nesting < 0:
+            raise ValueError("max_nesting must not be negative.")
         if self.carry_over < 0:
             raise ValueError("carry_over must not be negative.")
         if self.max_retries < 0:
@@ -73,13 +76,15 @@ class Worker:
 
     ``toolsets`` are ids of the agent's toolsets. A worker with none answers from the model alone (to compare,
     summarise or reason over the results of the tasks it depends on). ``provider`` gives the worker its own
-    model (a cheap one for searches, say); by default it uses the runtime's.
+    model (a cheap one for searches, say); by default it uses the runtime's. A ``deep`` worker can hand a
+    sub-question to a nested research graph (``research_deeper``), at most ``limits.max_nesting`` levels down.
     """
 
     id: str
     description: str
     toolsets: tuple[str, ...] = ()
     instructions: str = ""
+    deep: bool = False
     provider: Provider | None = field(default=None, compare=False, repr=False)
 
 

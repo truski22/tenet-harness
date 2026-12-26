@@ -332,9 +332,10 @@ class Runtime:
             events += page
         return events
 
-    def graph(self, run_id: str) -> TaskGraph | None:
-        """The task graph of a research run, rebuilt from its events (``None`` for other runs)."""
-        return graph_from_events(self.all_events(run_id))
+    def graph(self, run_id: str, task: str | None = None) -> TaskGraph | None:
+        """The task graph of a research run, rebuilt from its events (``None`` for other runs); with ``task``,
+        the nested graph that deep task researched."""
+        return graph_from_events(self.all_events(run_id), task)
 
     def audit_log(self, run_id: str | None = None) -> list[dict[str, Any]]:
         return self.store.audit_entries(run_id)

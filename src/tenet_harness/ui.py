@@ -55,7 +55,11 @@ GRAPH_PAGE = """<!doctype html>
 
 GRAPH_SCRIPT = r"""
 "use strict";
-const runId = decodeURIComponent(location.hash.slice(1));
+const [runId, ...taskPath] = location.hash.slice(1).split("/").map(decodeURIComponent);
+const task = taskPath.join("/");
+const graphPath = () =>
+  "/v1/runs/" + encodeURIComponent(runId) + "/graph" + (task ? "?task=" + encodeURIComponent(task) : "");
+window.addEventListener("hashchange", () => location.reload());
 const $ = (id) => document.getElementById(id);
 let token = sessionStorage.getItem("tenet-token") || "";
 let refreshing = null;
@@ -97,6 +101,11 @@ function render(graph) {
       card.append(el("div", "meta", meta));
       if (task.depends_on.length) card.append(el("div", "after", "after " + task.depends_on.join(", ")));
       if (task.error) card.append(el("div", "error", task.error));
+      if (task.subgraph) {
+        const link = el("a", "meta", "nested graph →");
+        link.href = "#" + [runId, ...taskPath, task.id].map(encodeURIComponent).join("/");
+        card.append(link);
+      }
       if (task.result) {
         const details = el("details");
         details.append(el("summary", "", "result"), document.createTextNode(task.result));
@@ -117,7 +126,7 @@ function render(graph) {
 
 async function refresh() {
   try {
-    render(await (await api("/v1/runs/" + encodeURIComponent(runId) + "/graph")).json());
+    render(await (await api(graphPath())).json());
   } catch (error) {
     if (error.message !== "unauthorized") status(error.message);
   }
@@ -151,7 +160,7 @@ async function follow() {
 }
 
 async function start() {
-  $("run").textContent = runId;
+  $("run").textContent = task ? runId + " > " + task.replaceAll("/", " > ") : runId;
   const run = await (await api("/v1/runs/" + encodeURIComponent(runId))).json();
   if (run.reply) $("answer").textContent = run.reply;
   status(run.status);
