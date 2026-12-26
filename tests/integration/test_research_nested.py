@@ -254,7 +254,7 @@ def test_cli_and_api_show_nested_graphs(tmp_path):
         assert [t["id"] for t in sub["tasks"]][:2] == ["norway", "sweden"]
         missing = client.get("/v1/runs/r1/graph?task=nope", headers=auth)
         assert missing.status_code == 404 and missing.json()["error"]["code"] == "NO_SUBGRAPH"
-        assert "nested graph" in client.get("/ui/graph.js").text
+        assert "Open nested graph" in client.get("/ui/graph.js").text
     finally:
         client.close()
         runtime.close()
