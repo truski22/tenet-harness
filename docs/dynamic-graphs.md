@@ -129,6 +129,25 @@ Using events rather than a second checkpointer keeps one source of truth, and th
 to every surface. The cost is that a worker's in-progress conversation is lost on a crash. That is acceptable
 because tasks are small by design: `worker_max_steps` defaults to 6.
 
+## Deep research (nested graphs)
+
+Some tasks are too broad for a handful of tool calls. A `deep` worker can call `research_deeper(question)`,
+which runs a whole research graph for that sub-question inside the task:
+
+- The nested graph plans, fans out and synthesises like the outer one. Its answer goes back to the worker as a
+  tool result, together with the sources of the nested tasks it cites, and is never streamed to the client.
+- Depth is bounded by `max_nesting`; below the last level the tool is not offered.
+- Size is bounded by `nested_limits`: at most 4 tasks, 2 rounds, 2 in parallel, and no carried tasks.
+- Every level draws on the same token budget, deadline and model gate.
+- A nested graph whose planner fails only fails the tool call: the worker answers without it. Cancellation,
+  budget and deadline still stop the whole run.
+- A deep worker can reach every toolset through its sub-graph. When any of them writes, its interrupted tasks
+  are not re-run during recovery.
+
+Nested `graph_plan` and `graph_task` events carry the path of the task that owns the sub-graph, and their tool
+events carry the full path (`overview/norway`). `graph_from_events(events, task="overview")` rebuilds that
+sub-graph, and the outer task is marked `subgraph`.
+
 ## Answer check
 
 The synthesis may claim more than the tasks found. `check_answer` adds a deterministic critic after the first
