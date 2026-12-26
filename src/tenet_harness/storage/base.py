@@ -2,6 +2,9 @@
 
 from typing import Any, Protocol, runtime_checkable
 
+RUN_SUMMARY = ("id", "agent_id", "thread_id", "user_text", "status", "started_at", "finished_at")
+"""The fields of a run in ``RunStore.recent_runs``: enough to list runs, without replies or usage."""
+
 
 @runtime_checkable
 class RunStore(Protocol):
@@ -13,6 +16,10 @@ class RunStore(Protocol):
     def delete_thread(self, thread_id: str) -> None: ...
 
     def run(self, run_id: str) -> dict[str, Any] | None: ...
+    def recent_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        """Summaries of the latest runs (``RUN_SUMMARY`` fields), newest first, ties by id descending."""
+        ...
+
     def new_run(self, run_id: str, agent_id: str, thread_id: str, text: str) -> None: ...
     def set_status(self, run_id: str, status: str) -> None: ...
     def finish(

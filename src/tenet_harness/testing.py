@@ -9,6 +9,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 
 from .events import build_event, event_payload
 from .providers.base import Capabilities
+from .storage.base import RUN_SUMMARY
 from .storage.sqlite import timestamp
 
 
@@ -203,6 +204,11 @@ class InMemoryStore:
         with self._lock:
             row = self._runs.get(run_id)
             return dict(row) if row else None
+
+    def recent_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = sorted(self._runs.values(), key=lambda r: (r["started_at"], r["id"]), reverse=True)
+            return [{key: row[key] for key in RUN_SUMMARY} for row in rows[:limit]]
 
     def new_run(self, run_id: str, agent_id: str, thread_id: str, text: str) -> None:
         with self._lock:

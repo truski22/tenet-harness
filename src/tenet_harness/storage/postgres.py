@@ -223,6 +223,14 @@ class PostgresStore:
         with self.connect() as db:
             return db.execute("SELECT * FROM runs WHERE id=%s", (run_id,)).fetchone()
 
+    def recent_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self.connect() as db:
+            return db.execute(
+                "SELECT id,agent_id,thread_id,user_text,status,started_at,finished_at FROM runs "
+                "ORDER BY started_at DESC, id DESC LIMIT %s",
+                (limit,),
+            ).fetchall()
+
     def new_run(self, run_id: str, agent_id: str, thread_id: str, text: str) -> None:
         with self.connect() as db:
             db.execute(

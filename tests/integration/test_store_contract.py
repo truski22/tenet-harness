@@ -7,6 +7,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from tenet_harness import AgentDefinition, Registry, RunRequest, Runtime, Store
 from tenet_harness.storage import RunStore
+from tenet_harness.storage.base import RUN_SUMMARY
 from tenet_harness.testing import FakeProvider, InMemoryStore
 
 STORES = ["sqlite", "memory", "postgres"]
@@ -250,6 +251,20 @@ def test_runs_finish_with_a_reply_or_an_error(store):
     assert (store.run("ok")["reply"], store.run("ok")["error"]) == ("done", None)
     assert (store.run("bad")["status"], store.run("bad")["error"]) == ("failed", "boom")
     assert store.run("ok")["user_text"] == "hello" and store.run("ok")["agent_id"] == "a"
+
+
+def test_recent_runs_are_summaries_newest_first(store):
+    for i in range(5):
+        store.new_run(f"r{i}", "a", f"t{i}", f"question {i}")
+    store.finish("r1", "completed", reply="a long reply")
+    runs = store.recent_runs(3)
+    everything = store.recent_runs()
+    assert [r["id"] for r in runs] == [r["id"] for r in everything][:3]
+    assert len(everything) == 5
+    assert everything == sorted(everything, key=lambda r: (r["started_at"], r["id"]), reverse=True)
+    assert all(tuple(r) == RUN_SUMMARY for r in everything)
+    finished = next(r for r in everything if r["id"] == "r1")
+    assert finished["status"] == "completed" and finished["user_text"] == "question 1"
 
 
 def test_memory_jobs_are_claimed_once_in_queue_order(store):
