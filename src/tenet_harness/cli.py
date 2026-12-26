@@ -126,6 +126,14 @@ def load_app(spec: str) -> CliApp:
 
 def describe(event: StoredEvent) -> str | None:
     """One human-readable line per event; ``None`` for events that only matter to streaming clients."""
+    line = _describe(event)
+    if line and isinstance(event, (GraphPlanEvent, GraphTaskEvent, GraphCheckEvent)) and event.task:
+        # a nested graph's events: say whose sub-graph they belong to
+        return "\n".join(f"[{event.task}] {part}" for part in line.split("\n"))
+    return line
+
+
+def _describe(event: StoredEvent) -> str | None:
     match event:
         case TokenEvent() | ResetEvent():
             return None
@@ -275,7 +283,10 @@ def command_graph(args: argparse.Namespace, out: TextIO, stdin: TextIO) -> int:
     store = Store(path)
     if store.run(args.run_id) is None:
         raise CliError(f"No run {args.run_id!r} in {path}.")
-    graph = graph_from_events(_all_events(lambda after: load_events(store.events(args.run_id, after))))
+    events = _all_events(lambda after: load_events(store.events(args.run_id, after)))
+    graph = graph_from_events(events, args.task)
+    if graph is None and args.task:
+        raise CliError(f"Task {args.task!r} of run {args.run_id!r} researched no nested graph.")
     if graph is None:
         raise CliError(f"Run {args.run_id!r} is not a research run: it built no task graph.")
     rendered = {"mermaid": graph.to_mermaid, "json": graph.to_json, "outline": graph.outline}[args.format]()
@@ -461,6 +472,7 @@ def build_parser() -> argparse.ArgumentParser:
     graph.add_argument(
         "--format", choices=["mermaid", "json", "outline"], default="mermaid", help="(default: %(default)s)"
     )
+    graph.add_argument("--task", help="the nested graph of this deep task (parent/child for deeper levels)")
     graph.set_defaults(handler=command_graph)
 
     evaluate = commands.add_parser("eval", help="run a YAML suite against one or more apps")

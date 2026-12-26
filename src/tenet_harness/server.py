@@ -194,7 +194,10 @@ def create_app(
         form = request.query_params.get("format", "json")
         if form not in {"json", "mermaid"}:
             raise HttpError(400, "INVALID_FORMAT", "format must be json or mermaid.")
-        graph = runtime.graph(run_id)
+        task = request.query_params.get("task") or None
+        graph = runtime.graph(run_id, task)
+        if graph is None and task:
+            raise HttpError(404, "NO_SUBGRAPH", "This task researched no nested graph.")
         if graph is None:
             raise HttpError(404, "NOT_A_RESEARCH_RUN", "This run built no task graph.")
         if form == "mermaid":
