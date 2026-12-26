@@ -51,7 +51,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
   - [x] D13 — Answer check: before replying, a rule-based critic compares the draft with the task results
         (uncited claims, numbers not in any result, open questions) and may run one more planning round
         to fill the gaps
-  - [ ] D14 — Deep research: a worker can hand a sub-question to a nested graph (bounded depth and budget),
+  - [x] D14 — Deep research: a worker can hand a sub-question to a nested graph (bounded depth and budget),
         shown as a sub-graph in events, CLI, API and the live page
   - [ ] D15 — Task cache: identical questions answered by a finished task in the last N hours are reused
         across runs (opt-in, per agent), with the reuse visible in events and evaluation

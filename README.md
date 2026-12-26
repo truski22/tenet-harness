@@ -172,6 +172,22 @@ plan ──► work (task a) ──┐          a ─┐
     may already have happened, and the planner decides what to do.
   - A worker suspended on an approval continues the same way once the approval is decided, even in a new process.
 
+**Deep research.**
+
+- A `Worker(..., deep=True)` gets a `research_deeper` tool. It hands a sub-question to a nested research graph
+  with its own plan, tasks and synthesis.
+- Its answer and the sources it cites come back as the tool result.
+- The nesting is bounded:
+  - `GraphLimits(max_nesting=1)` sets how many levels a graph may go down;
+  - a nested graph runs with at most 4 tasks, 2 rounds and 2 tasks in parallel;
+  - every level shares the run's token budget and deadline.
+- Nested events carry the task path (`overview`, then `overview/norway` for that sub-graph's tasks).
+- To see a nested graph:
+  - `runtime.graph(run_id, task="overview")`;
+  - `tenet graph RUN --task overview`;
+  - `GET /v1/runs/{id}/graph?task=overview`;
+  - the "nested graph →" link in `/ui/graph`.
+
 **Answer check.**
 
 - With `ResearchAgent(check_answer=True)`, a rule-based critic (`dynamic/check.py`, no model) reads the first
