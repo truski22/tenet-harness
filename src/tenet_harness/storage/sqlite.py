@@ -141,6 +141,15 @@ class Store:
             row = db.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
             return dict(row) if row else None
 
+    def recent_runs(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT id,agent_id,thread_id,user_text,status,started_at,finished_at FROM runs "
+                "ORDER BY started_at DESC, id DESC LIMIT ?",
+                (limit,),
+            )
+            return [dict(row) for row in rows]
+
     def new_run(self, run_id: str, agent_id: str, thread_id: str, text: str) -> None:
         with self.connect() as db:
             db.execute(
