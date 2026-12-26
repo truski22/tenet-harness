@@ -264,10 +264,20 @@ long after, in any process:
 - `runtime.graph(run_id)` or `graph_from_events(events)` return a `TaskGraph` with every task's status, result,
   depth and round, plus the planning rounds with their notes and refusals.
 - `tenet graph <run_id> --format mermaid|json|outline` prints it, and `GET /v1/runs/{id}/graph` serves it.
-- `tenet serve` also serves a live view at `/ui/graph#<run_id>`. It shows tasks by depth with their status,
-  worker, tokens, results and sources, the planning rounds and the answer, and follows the run over SSE while it
-  works. The page is static and holds no data: it asks for the API token, keeps it for the browser session and
-  sends it as a header, never in the URL. A strict CSP is set, and model text is only ever inserted as text.
+- `tenet serve` also serves a web console (`/` redirects to it):
+  - `/ui` says what the harness does, with an animated example of a research graph.
+  - Once given the API token, `/ui` lists the server's agents and recent runs and starts new research runs.
+  - `/ui/graph#<run_id>` follows a run live:
+    - the task graph by depth, with dependency edges and a detail panel per task (result, sources, error);
+    - the planning rounds and an activity feed;
+    - progress and token counters;
+    - plan review (approve or reject with a note);
+    - the answer as it streams, with clickable citations.
+
+    `#<run_id>/<task>` opens a deep task's nested graph.
+  - The pages, stylesheet and scripts are static and hold no data. The browser keeps the token for the session
+    and sends it as a header, never in the URL.
+  - The CSP allows no inline scripts or styles, and model text is only ever inserted as text.
 - `tenet run` shows the graph growing: `◆ plan round 1: +spain, +norway, +compare (after spain, norway)`, then
   `▶`, `✓` and `✗` per task, and worker tool calls as `[spain] → kb_search`.
 
@@ -434,11 +444,13 @@ curl -H "$H" -d '{"actor": "alice", "note": "checked"}' localhost:8080/v1/approv
 | --- | --- |
 | `GET /healthz` (no token) | `{"status": "ok", "active_runs": n}` |
 | `POST /v1/runs` | `202` and the run record plus `events_url`; body `{"text", "agent_id"?, "thread_id"?, "run_id"?}`. Missing ids are generated, `agent_id` defaults to the app's agent. Resubmitting the same run id and text is idempotent (`200`) |
+| `GET /v1/runs?limit=` | `{"runs": [...]}`: summaries of the latest runs (id, agent, thread, question, status, times), newest first; `limit` 1-200, default 50 |
+| `GET /v1/agents` | `{"agents": [...]}`: id, name, description, tools, toolsets, `kind` (`research` or `chat`), `default`, and the workers of research agents |
 | `GET /v1/runs/{id}` | the run record: status, token usage |
 | `GET /v1/runs/{id}/events?after=` | `text/event-stream`: one frame per event (`id:` is the sequence number, `event:` the type, `data:` the JSON event), until the run is no longer active |
 | `POST /v1/runs/{id}/resume` | `202` and the run: continues an `interrupted` research run from its events. `409 NOT_RESUMABLE` otherwise |
 | `POST /v1/runs/{id}/cancel` | `{"run_id", "cancelling"}`; `202` when an active run was asked to stop |
-| `GET /ui/graph#<run_id>` | public static page: live view of a research run's task graph (asks for the token) |
+| `GET /ui` · `GET /ui/graph#<run_id>` | public static pages (`/` redirects to `/ui`): the console and the live view of a research run; they ask for the token |
 | `GET /v1/runs/{id}/graph?format=` | the task graph of a research run, rebuilt from its events: `{"run_id", "tasks", "rounds", "mermaid"}`, or Mermaid text with `format=mermaid`. `404 NOT_A_RESEARCH_RUN` for other runs |
 | `GET /v1/approvals?status=&run_id=` | `{"approvals": [...]}`, oldest first, arguments already redacted |
 | `GET /v1/approvals/{id}` | one request |
