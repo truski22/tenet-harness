@@ -76,6 +76,7 @@ function cardFor(item) {
   const meta = el("div", "meta");
   meta.append(el("span", "chip", item.worker));
   if (item.round === 0) meta.append(el("span", "chip", "carried over"));
+  if (item.reused) meta.append(el("span", "chip", "reused"));
   if (item.tokens) meta.append(el("span", "chip", item.tokens.toLocaleString() + " tok"));
   if (item.sources?.length) meta.append(el("span", "chip", plural(item.sources.length, "source")));
   if (item.attempts > 1) meta.append(el("span", "chip", "attempt " + item.attempts));
@@ -180,6 +181,11 @@ function openTask(id, animate = true) {
   row("Depends on", item.depends_on.join(", "));
   row("Round · depth", item.round + " · " + item.depth);
   row("Tokens", item.tokens ? item.tokens.toLocaleString() : "");
+  if (item.reused) {
+    const origin = el("a", "mono", item.reused.run_id);
+    origin.href = "#" + encodeURIComponent(item.reused.run_id);
+    row("Reused from run", origin);
+  }
   row("Error", item.error, "error");
   row("Result", item.result);
   if (item.sources?.length) {

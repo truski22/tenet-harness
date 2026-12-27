@@ -101,6 +101,8 @@ class ResearchAgent(AgentDefinition):
     until a person approves the plan through the approvals API; a rejection (and its note) sends the planner
     back. With ``check_answer`` a rule-based critic reads the first draft against the task results; gaps
     (uncited claims, figures in no result, open questions) buy one more planning round before the answer.
+    With ``reuse_hours`` a task takes the result of an identical task finished within that time by any run of
+    this agent, in any conversation; only tasks of workers that just read are reused (0, the default: never).
     """
 
     workers: tuple[Worker, ...] = ()
@@ -110,12 +112,15 @@ class ResearchAgent(AgentDefinition):
     list_sources: bool = False
     review_plan: bool = False
     check_answer: bool = False
+    reuse_hours: float = 0
     planner_provider: Provider | None = field(default=None, compare=False, repr=False)
     synthesis_provider: Provider | None = field(default=None, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         if not self.workers:
             raise ValueError("A ResearchAgent needs at least one worker.")
+        if not 0 <= self.reuse_hours <= 24 * 365:
+            raise ValueError("reuse_hours must be between 0 and 8760 (a year).")
         ids = [worker.id for worker in self.workers]
         if len(set(ids)) != len(ids):
             raise ValueError("Duplicate worker ids.")

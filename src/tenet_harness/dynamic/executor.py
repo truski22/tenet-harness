@@ -18,7 +18,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from threading import Thread
 from time import monotonic
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, NamedTuple, TypedDict
 
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.messages.utils import count_tokens_approximately
@@ -33,6 +33,7 @@ from ..providers import Provider
 from ..runs import RunContext
 from ..telemetry import Span
 from ..tools import Effect, Tool, ToolResult, Toolset
+from .cache import TaskCache, task_key
 from .check import answer_gaps
 from .plan import PlanStep, Rejection, TaskGraph, TaskNode, TaskSpec
 from .replay import graph_from_events
@@ -85,6 +86,14 @@ ToolBinder = Callable[
 class ResearchState(TypedDict, total=False):
     finished: Annotated[list[dict[str, str]], operator.add]
     applied: int
+
+
+class Brief(NamedTuple):
+    """What a worker is given for one task."""
+
+    toolsets: dict[str, Toolset]
+    system: str
+    inputs: str  # the results of the tasks it depends on
 
 
 class WorkItem(TypedDict):
@@ -242,6 +251,8 @@ class ResearchRun:
         self.task_tokens: dict[str, int] = {}
         self.task_sources: dict[str, list[dict[str, str]]] = {}
         self.appendix = ""
+        self.cache: TaskCache | None = None
+        self.not_reusable: set[str] = set()  # tasks that met a failure or needed a person's approval
 
     def restore(self, events: list[StoredEvent]) -> None:
         """Continue the run recorded in ``events`` (after a crash, a shutdown or a decided approval).
@@ -336,7 +347,10 @@ class ResearchRun:
                 usage=self.usage,
                 nesting=self.nesting + 1,
             )
+            child.cache = self.cache
             answer, error = isolated(lambda: child.execute(question))
+            if child.wrapped_up:  # cut short by this run's budget: not what another run should get
+                self.not_reusable.add(node.id)
             if error is not None:
                 if isinstance(error, FATAL) and not isinstance(error, PlanningFailed):
                     raise error  # cancel, deadline, budget, model down: they stop the whole run
@@ -470,7 +484,11 @@ class ResearchRun:
     def work_node(self, state: WorkItem) -> dict[str, Any]:
         node = self.graph.tasks[state["task"]]
         try:
-            result = self._work(node)
+            brief = self._brief(node)
+            key = self._reuse_key(node, brief)
+            if self.cache and key and (hit := self.cache.get(key)):
+                return self._reuse(node, hit)
+            result = self._work(node, brief)
         except FATAL:
             raise
         except Exception as exc:
@@ -486,6 +504,46 @@ class ResearchRun:
         sources = self.task_sources.get(node.id) or None
         self.context.emit(
             "graph_task", name=node.id, status="done", text=result, tokens=tokens, sources=sources
+        )
+        if self.cache and key and node.id not in self.not_reusable:
+            data = {"result": result, "sources": sources or [], "tokens": tokens or 0}
+            try:
+                self.cache.put(key, self.context.run_id, self.context.thread_id, data)
+            except Exception as exc:  # the task is done and recorded: only its reuse is lost
+                log.warning("Task %s could not be cached (%s)", node.id, type(exc).__name__)
+        return {"finished": [{"id": node.id, "result": result}]}
+
+    # --- reuse across runs ---------------------------------------------------------------------
+
+    def _reuse_key(self, node: TaskNode, brief: Brief) -> str | None:
+        """The cache key of a task, or ``None`` when its result must not be shared between runs."""
+        if self.cache is None or not self._read_only(node.worker):
+            return None
+        if any(dep.status != "done" for dep in self.graph.dependency_results(node)):
+            return None  # an answer that works around a failed input is not worth keeping
+        question = node.spec.question
+        return task_key(
+            self.agent.id, node.worker, brief.system, list(brief.toolsets), question, brief.inputs
+        )
+
+    def _reuse(self, node: TaskNode, hit: dict[str, Any]) -> dict[str, Any]:
+        """Finish ``node`` with the result an earlier run found, saying which run that was."""
+        data = hit["data"]
+        result = data["result"][: self.limits.result_chars]
+        self.task_sources[node.id] = data["sources"]
+        node.reused = {
+            "run_id": hit["run_id"],
+            "finished_at": hit["created_at"],
+            "tokens": data["tokens"],
+        }
+        self.context.emit(
+            "graph_task",
+            name=node.id,
+            status="done",
+            text=result,
+            tokens=0,
+            sources=data["sources"] or None,
+            reused=node.reused,
         )
         return {"finished": [{"id": node.id, "result": result}]}
 
@@ -687,7 +745,22 @@ class ResearchRun:
 
     # --- workers -------------------------------------------------------------------------------
 
-    def _work(self, node: TaskNode) -> str:
+    def _brief(self, node: TaskNode) -> Brief:
+        worker = self.agent.worker(node.worker)
+        toolsets = {
+            ts.id: ts
+            for ts in self.agent.toolsets
+            if ts.id in worker.toolsets and (ts.always_on or ts.available())
+        }
+        if worker.deep and self.nesting < self.limits.max_nesting:
+            toolsets[DEEPER] = self._deeper_toolset(node)
+        inputs = ""
+        for dep in self.graph.dependency_results(node):
+            outcome = dep.result if dep.status == "done" else f"(this task failed: {dep.error})"
+            inputs += f"\n\nResult of task {dep.id} ({dep.spec.question}):\n{outcome}"
+        return Brief(toolsets, _join(self.domain, WORKER_RULES, worker.instructions), inputs)
+
+    def _work(self, node: TaskNode, brief: Brief) -> str:
         parent = self.context
         worker = self.agent.worker(node.worker)
         attributes: dict[str, str | int] = {
@@ -699,6 +772,7 @@ class ResearchRun:
             emit = parent.emit
 
             sources = self.task_sources[node.id] = []
+            self.not_reusable.discard(node.id)
 
             def task_emit(kind: str, **data: Any) -> None:
                 # Only this task's own tool results: a nested graph reports the sources its answer cites.
@@ -707,6 +781,11 @@ class ResearchRun:
                         known = {s["ref"] for s in sources}
                         if source["ref"] not in known and len(sources) < MAX_SOURCES:
                             sources.append({"ref": source["ref"], "title": source.get("title", "")})
+                failed = (kind == "tool_result" and data.get("status") != "success") or (
+                    kind == "graph_task" and data.get("status") == "failed"
+                )
+                if failed or kind == "approval_required":
+                    self.not_reusable.add(node.id)
                 # Events of a nested graph's tasks arrive already tagged: keep the whole path (parent/child).
                 inner = data.pop("task", None)
                 emit(kind, task=f"{node.id}/{inner}" if inner else node.id, **data)
@@ -719,23 +798,11 @@ class ResearchRun:
                 allowed_reminders=set(),
                 span=span,
             )
-            toolsets = {
-                ts.id: ts
-                for ts in self.agent.toolsets
-                if ts.id in worker.toolsets and (ts.always_on or ts.available())
-            }
-            base = _join(self.domain, WORKER_RULES, worker.instructions)
-            inputs = ""
-            for dep in self.graph.dependency_results(node):
-                outcome = dep.result if dep.status == "done" else f"(this task failed: {dep.error})"
-                inputs += f"\n\nResult of task {dep.id} ({dep.spec.question}):\n{outcome}"
-            if worker.deep and self.nesting < self.limits.max_nesting:
-                toolsets[DEEPER] = self._deeper_toolset(node)
             provider = self.agent.provider_for(f"worker:{worker.id}", self.provider)
-            model, run_tools, system = self.bind_tools(context, toolsets, base, provider)
+            model, run_tools, system = self.bind_tools(context, brief.toolsets, brief.system, provider)
             conversation: list[BaseMessage] = [
                 SystemMessage(content=system, id=f"tenet-worker:{node.id}"),
-                HumanMessage(content=f"Task {node.id}: {node.spec.question}{inputs}"),
+                HumanMessage(content=f"Task {node.id}: {node.spec.question}{brief.inputs}"),
             ]
             spent, cap = 0, self.limits.task_max_tokens
             self.task_tokens[node.id] = 0

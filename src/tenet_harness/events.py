@@ -29,6 +29,7 @@ __all__ = [
     "GraphPlan",
     "GraphPlanEvent",
     "GraphRejection",
+    "GraphReuse",
     "GraphTask",
     "GraphTaskEvent",
     "LoopDetectedEvent",
@@ -264,6 +265,16 @@ class GraphCheckEvent(BaseEvent):
     data: GraphCheck
 
 
+class GraphReuse(BaseModel):
+    """The earlier run a research task's result was taken from, instead of doing the work again."""
+
+    model_config = ConfigDict(frozen=True)
+
+    run_id: str
+    finished_at: str
+    tokens: int = 0  # what the work cost then, and was saved now
+
+
 class GraphTaskEvent(BaseEvent):
     """A research task started (``running``) or finished: ``done`` (result in ``text``) or ``failed``."""
 
@@ -274,6 +285,7 @@ class GraphTaskEvent(BaseEvent):
     message: str | None = None
     tokens: int | None = None  # model tokens the attempt used (reported by the provider, else estimated)
     sources: list[Source] | None = None  # what the task's tools cited, for a finished task
+    reused: GraphReuse | None = None  # the result comes from an earlier run (``reuse_hours``)
 
 
 class ApprovalRequiredEvent(BaseEvent):

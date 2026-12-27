@@ -40,6 +40,8 @@ def research_metrics(graph: dict[str, Any], reply: str, covers: list[str] | None
         "failed": sum(task["status"] == "failed" for task in tasks),
         "retried": sum(task.get("attempts", 1) > 1 for task in tasks),
         "max_depth": max((task["depth"] for task in tasks), default=0),
+        "reused": sum(bool(task.get("reused")) for task in tasks),
+        "saved_tokens": sum((task.get("reused") or {}).get("tokens", 0) for task in tasks),
         "task_tokens": sum(task.get("tokens", 0) for task in tasks),
         "citations": sorted(cited),
         "cited_share": round(len(cited & done_ids) / len(done_ids), 3) if done_ids else None,

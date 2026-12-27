@@ -63,6 +63,7 @@ def graph_from_events(
             if event.status == "done":
                 node.result = event.text or ""
                 node.sources = [source.model_dump() for source in event.sources or []]
+                node.reused = event.reused.model_dump() if event.reused else None
             elif event.status == "failed":
                 node.error = event.message or ""
     if graph is not None:
