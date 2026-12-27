@@ -97,6 +97,20 @@ def test_duplicates_unknown_workers_and_repeated_questions_are_rejected():
     ]
 
 
+def test_questions_in_any_script_are_told_apart():
+    g = graph()
+    accepted, rejected = g.apply(
+        step(
+            {"id": "jp", "question": "日本の市場"},
+            {"id": "cn", "question": "中国の市場"},
+            {"id": "again", "question": "日本の市場。"},
+        ),
+        1,
+    )
+    assert [n.id for n in accepted] == ["jp", "cn"]
+    assert [(r.task_id, r.reason) for r in rejected] == [("again", "same question as task jp")]
+
+
 def test_ready_and_settled_follow_results_and_failures():
     g = graph()
     g.apply(
