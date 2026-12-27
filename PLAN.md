@@ -23,7 +23,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
 - [x] Day 15 — Postgres `RunStore` (optional extra)
 - [x] Day 16 — Store contract suite runs on in-memory, SQLite and Postgres; Postgres service in CI
 - [x] Day 17 — Provider retries with backoff for transient errors, and timeouts
-- [ ] **Priority (requested by the owner): dynamic task graphs for research.** These items come before Day 18;
+- [x] **Priority (requested by the owner): dynamic task graphs for research.** These items come before Day 18;
       take them in order.
   - [x] D1 — Graph model: `ResearchAgent`, `Worker`, `GraphLimits`, planner output (`PlanStep`, `TaskSpec`),
         `TaskGraph` acceptance rules (acyclic by construction, limits, duplicates), outline, JSON and Mermaid export
@@ -53,7 +53,7 @@ One item per day, each delivered as a pull request merged into `main` with a gre
         to fill the gaps
   - [x] D14 — Deep research: a worker can hand a sub-question to a nested graph (bounded depth and budget),
         shown as a sub-graph in events, CLI, API and the live page
-  - [ ] D15 — Task cache: identical questions answered by a finished task in the last N hours are reused
+  - [x] D15 — Task cache: identical questions answered by a finished task in the last N hours are reused
         across runs (opt-in, per agent), with the reuse visible in events and evaluation
 - [ ] Day 18 — Dockerfile and docker-compose example (server + Postgres), image build in CI
 - [ ] Day 19 — Helm chart, linted in CI

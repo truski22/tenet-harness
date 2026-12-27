@@ -188,6 +188,24 @@ events. It then carries the last `carry_over` finished tasks into the new graph 
   evaluation see them like any other task. A resumed run restores them from its own events and does not carry
   them again.
 
+## Reuse across runs
+
+Follow-ups reuse work inside a conversation; `reuse_hours` reuses it between conversations. Before a task runs,
+`dynamic/cache.py` digests everything its worker would be given (agent, worker, system prompt, toolsets, question
+and dependency results) and looks for a result stored under that key within the time allowed. Sharing results
+between runs is only sound if the work would have come out the same, so the rules err towards doing it again:
+
+- workers that can write are never skipped: their point is the side effect;
+- a result that met a tool error, a failed nested task, a failed dependency or a nested graph cut short by the budget
+  is not kept, so one bad run does not spread;
+- a result that needed a person's approval is not kept: the approval was for that run;
+- a reused result is not stored again, so its age counts from when the work was really done.
+
+The key does not include the model, so changing the provider keeps old results until they expire. Tool policies are
+not checked again for a reused result either: after tightening one, delete the affected conversations or turn reuse
+off until the entries expire. When evaluating, leave reuse off unless it is what you are measuring: repeated runs
+would otherwise not be independent.
+
 ## Provenance
 
 Citations of tasks (`[task-id]`) say *which part of the investigation* a claim comes from. Sources say *where

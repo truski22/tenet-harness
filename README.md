@@ -218,6 +218,19 @@ plan ──► work (task a) ──┐          a ─┐
   refused. The synthesis can cite them too.
 - Carried tasks do not count against `max_tasks`. `carry_over=0` starts every turn afresh.
 
+**Reuse across runs.** With `ResearchAgent(reuse_hours=24)` a task takes the result of an identical task that any
+run of the agent finished in the last 24 hours, instead of doing the work again:
+
+- Identical means the same worker, instructions, context, toolsets, dependency results and question (ignoring case
+  and spacing). Change any of them and the work is done.
+- Never reused: tasks of workers that can write, tasks where a tool failed or a person had to approve a call, and
+  tasks with a failed dependency.
+- It is visible: `✓ spain (reused from run r1)`, `graph_task.reused` and `TaskNode.reused` (run, time, tokens saved), a
+  chip in `/ui/graph`, and the `reused` and `saved_tokens` metrics in evaluation reports.
+- Results cross conversations and users. Turn it on only if every user of the agent may see what the others' tasks
+  found, or put the user in the agent's `context`. Off by default.
+- Entries live in the `RunStore`, expire after `reuse_hours`, and go away with the conversation that produced them.
+
 **Sources.** A tool can say where its data comes from: `ToolResult(..., sources=[Source(ref=url, title=...)])`.
 A research run keeps the sources each task's tools cited, at most 20 per task:
 
