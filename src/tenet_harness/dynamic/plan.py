@@ -62,6 +62,7 @@ class TaskNode:
     tokens: int = 0  # model tokens over every attempt
     sources: list[dict[str, str]] = field(default_factory=list)  # {"ref", "title"} cited by the task's tools
     subgraph: bool = False  # the task's worker researched a sub-question in a nested graph
+    reused: dict[str, Any] | None = None  # {"run_id", "finished_at", "tokens"} of the run that did the work
 
     @property
     def id(self) -> str:
@@ -83,6 +84,7 @@ class TaskNode:
             "tokens": self.tokens,
             "sources": list(self.sources),
             "subgraph": self.subgraph,
+            "reused": self.reused,
         }
 
 

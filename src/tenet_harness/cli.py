@@ -159,8 +159,8 @@ def _describe(event: StoredEvent) -> str | None:
             return f"◇ answer check: {len(check.gaps)} gap(s), {action}\n  " + "\n  ".join(check.gaps)
         case GraphTaskEvent(name=name, status="running"):
             return f"  ▶ {name}"
-        case GraphTaskEvent(name=name, status="done"):
-            return f"  ✓ {name}"
+        case GraphTaskEvent(name=name, status="done", reused=reused):
+            return f"  ✓ {name}" + (f" (reused from run {reused.run_id})" if reused else "")
         case GraphTaskEvent(name=name, message=message):
             return f"  ✗ {name}: {message}"
         case ReplyEvent(text=text):

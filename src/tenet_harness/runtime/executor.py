@@ -12,6 +12,7 @@ from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.graph import MessagesState
 
 from ..agents import AgentDefinition, Registry
+from ..dynamic.cache import TaskCache
 from ..dynamic.executor import REVIEW, ResearchRun
 from ..dynamic.replay import graph_from_events
 from ..dynamic.spec import ResearchAgent
@@ -252,6 +253,8 @@ class RunExecutor:
             usage=lambda: (meter.total, meter.limit),
             review=lambda ctx, plan: self.governance.approvals.review(ctx, REVIEW, plan, REVIEW_REASON),
         )
+        if agent.reuse_hours:
+            run.cache = TaskCache(self.store, agent.id, agent.reuse_hours)
         if resumed is not None:
             run.restore(self._all_events(request.run_id))
             if resumed.get("tool") == REVIEW and resumed.get("status") not in (None, "pending"):
