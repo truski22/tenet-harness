@@ -71,6 +71,10 @@ class Store:
                 "thread_id TEXT NOT NULL, user_text TEXT NOT NULL, previous_reply TEXT NOT NULL, "
                 "status TEXT NOT NULL)"
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS task_cache (key TEXT PRIMARY KEY, agent_id TEXT NOT NULL, "
+                "run_id TEXT NOT NULL, thread_id TEXT NOT NULL, created_at TEXT NOT NULL, data TEXT NOT NULL)"
+            )
             db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
             if row is None:
                 db.execute("INSERT INTO harness_schema VALUES (?)", (SCHEMA_VERSION,))
@@ -278,6 +282,7 @@ class Store:
                 (timestamp(), thread_id),
             )
             db.execute("DELETE FROM memory_jobs WHERE thread_id=?", (thread_id,))
+            db.execute("DELETE FROM task_cache WHERE thread_id=?", (thread_id,))
             db.execute(
                 "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE thread_id=?)", (thread_id,)
             )
@@ -316,6 +321,25 @@ class Store:
                     (run_id, after),
                 )
             ]
+
+    def cache_task(
+        self, key: str, agent_id: str, run_id: str, thread_id: str, data: dict[str, Any], since: str
+    ) -> None:
+        with self.connect() as db:
+            db.execute("DELETE FROM task_cache WHERE agent_id=? AND created_at<?", (agent_id, since))
+            db.execute(
+                "INSERT INTO task_cache (key,agent_id,run_id,thread_id,created_at,data) VALUES (?,?,?,?,?,?) "
+                "ON CONFLICT (key) DO UPDATE SET run_id=excluded.run_id,thread_id=excluded.thread_id,"
+                "created_at=excluded.created_at,data=excluded.data",
+                (key, agent_id, run_id, thread_id, timestamp(), json.dumps(data, ensure_ascii=False)),
+            )
+
+    def cached_task(self, key: str, since: str) -> dict[str, Any] | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT run_id,created_at,data FROM task_cache WHERE key=? AND created_at>=?", (key, since)
+            ).fetchone()
+            return {**dict(row), "data": json.loads(row["data"])} if row else None
 
     def queue_memory(self, run_id: str, agent_id: str, thread_id: str, text: str, previous: str) -> None:
         with self.connect() as db:

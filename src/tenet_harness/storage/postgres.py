@@ -65,6 +65,8 @@ TABLES: tuple[LiteralString, ...] = (
     "CREATE TABLE IF NOT EXISTS memory_jobs (seq BIGSERIAL UNIQUE, run_id TEXT PRIMARY KEY, "
     "agent_id TEXT NOT NULL, thread_id TEXT NOT NULL, user_text TEXT NOT NULL, previous_reply TEXT NOT NULL, "
     "status TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS task_cache (key TEXT PRIMARY KEY, agent_id TEXT NOT NULL, "
+    "run_id TEXT NOT NULL, thread_id TEXT NOT NULL, created_at TEXT NOT NULL, data JSONB NOT NULL)",
     "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
 )
 MEMORY_COLUMNS: LiteralString = "run_id,agent_id,thread_id,user_text,previous_reply,status"
@@ -210,6 +212,7 @@ class PostgresStore:
                 (timestamp(), thread_id),
             )
             db.execute("DELETE FROM memory_jobs WHERE thread_id=%s", (thread_id,))
+            db.execute("DELETE FROM task_cache WHERE thread_id=%s", (thread_id,))
             db.execute(
                 "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE thread_id=%s)",
                 (thread_id,),
@@ -382,6 +385,25 @@ class PostgresStore:
         return [row["payload"] for row in rows]
 
     # --- memory queue --------------------------------------------------------------------------
+
+    def cache_task(
+        self, key: str, agent_id: str, run_id: str, thread_id: str, data: dict[str, Any], since: str
+    ) -> None:
+        with self.connect() as db:
+            db.execute("DELETE FROM task_cache WHERE agent_id=%s AND created_at<%s", (agent_id, since))
+            db.execute(
+                "INSERT INTO task_cache (key,agent_id,run_id,thread_id,created_at,data) "
+                "VALUES (%s,%s,%s,%s,%s,%s) "
+                "ON CONFLICT (key) DO UPDATE SET run_id=excluded.run_id,thread_id=excluded.thread_id,"
+                "created_at=excluded.created_at,data=excluded.data",
+                (key, agent_id, run_id, thread_id, timestamp(), Jsonb(data)),
+            )
+
+    def cached_task(self, key: str, since: str) -> dict[str, Any] | None:
+        with self.connect() as db:
+            return db.execute(
+                "SELECT run_id,created_at,data FROM task_cache WHERE key=%s AND created_at>=%s", (key, since)
+            ).fetchone()
 
     def queue_memory(self, run_id: str, agent_id: str, thread_id: str, text: str, previous: str) -> None:
         with self.connect() as db:
