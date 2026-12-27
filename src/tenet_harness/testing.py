@@ -1,6 +1,7 @@
 """Deterministic fakes for testing agents without a real model or database. Part of the public API."""
 
 from collections.abc import Callable, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from threading import Lock
 from typing import Any
@@ -155,6 +156,7 @@ class InMemoryStore:
         self._memory: dict[str, dict[str, Any]] = {}
         self._approvals: dict[str, dict[str, Any]] = {}
         self._audit: list[dict[str, Any]] = []
+        self._task_cache: dict[str, dict[str, Any]] = {}
 
     def conversations(self) -> list[dict[str, Any]]:
         with self._lock:
@@ -198,6 +200,7 @@ class InMemoryStore:
             for approval in self._approvals.values():
                 if approval["thread_id"] == thread_id and approval["status"] == "pending":
                     approval.update(status="cancelled", decided_at=timestamp(), decided_by="system")
+            self._task_cache = {k: v for k, v in self._task_cache.items() if v["thread_id"] != thread_id}
             self._conversations.pop(thread_id, None)
 
     def run(self, run_id: str) -> dict[str, Any] | None:
@@ -343,6 +346,30 @@ class InMemoryStore:
     def events(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
         with self._lock:
             return [e for e in self._events.get(run_id, []) if e["sequence"] > after][:200]
+
+    def cache_task(
+        self, key: str, agent_id: str, run_id: str, thread_id: str, data: dict[str, Any], since: str
+    ) -> None:
+        with self._lock:
+            self._task_cache = {
+                k: v
+                for k, v in self._task_cache.items()
+                if v["agent_id"] != agent_id or v["created_at"] >= since
+            }
+            self._task_cache[key] = {
+                "agent_id": agent_id,
+                "run_id": run_id,
+                "thread_id": thread_id,
+                "created_at": timestamp(),
+                "data": deepcopy(data),
+            }
+
+    def cached_task(self, key: str, since: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._task_cache.get(key)
+            if row is None or row["created_at"] < since:
+                return None
+            return deepcopy({name: row[name] for name in ("run_id", "created_at", "data")})
 
     def queue_memory(self, run_id: str, agent_id: str, thread_id: str, text: str, previous: str) -> None:
         with self._lock:

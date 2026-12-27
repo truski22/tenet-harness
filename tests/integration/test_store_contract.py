@@ -267,6 +267,24 @@ def test_recent_runs_are_summaries_newest_first(store):
     assert finished["status"] == "completed" and finished["user_text"] == "question 1"
 
 
+def test_task_cache_replaces_expires_and_follows_its_thread(store):
+    old = "2000-01-01T00:00:00+00:00"
+    future = "2999-01-01T00:00:00+00:00"
+    assert store.cached_task("k", old) is None
+    store.cache_task("k", "a", "r1", "t1", {"result": "first", "sources": [], "tokens": 5}, old)
+    store.cache_task("k", "a", "r2", "t2", {"result": "año", "sources": [{"ref": "x"}], "tokens": 7}, old)
+    hit = store.cached_task("k", old)
+    assert (hit["run_id"], hit["data"]) == ("r2", {"result": "año", "sources": [{"ref": "x"}], "tokens": 7})
+    assert set(hit) == {"run_id", "created_at", "data"}
+    assert store.cached_task("k", future) is None  # too old for the caller
+    store.cache_task("other", "b", "r3", "t1", {"result": "b"}, old)
+    store.cache_task("new", "a", "r4", "t1", {"result": "n"}, future)  # drops the expired entries of "a" only
+    assert store.cached_task("k", old) is None
+    assert store.cached_task("other", old) and store.cached_task("new", old)
+    store.delete_thread("t1")
+    assert store.cached_task("other", old) is None and store.cached_task("new", old) is None
+
+
 def test_memory_jobs_are_claimed_once_in_queue_order(store):
     for i in range(6):
         store.queue_memory(f"r{i}", "a", "t", f"text {i}", "prev")
